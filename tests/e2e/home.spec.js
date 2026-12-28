@@ -53,7 +53,7 @@ test('삭제된 조원은 이름을 다시 고른다', async ({ page }) => {
 
 test('가로로 넘치는 화면이 없다', async ({ page }) => {
   await enter(page)
-  for (const name of ['홈', '할 일', '스크럼', '일정', '설정']) {
+  for (const name of ['홈', '할 일', '스크럼', '타이머', '일정', '설정']) {
     await go(page, name)
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(overflow, name).toBeLessThanOrEqual(0)

@@ -12,11 +12,13 @@ import { render as schedule } from './views/schedule.js'
 import { DRAFT_PREFIX as SCRUM_PREFIX, leave as leaveScrum, render as scrum, reset as resetScrum } from './views/scrum.js'
 import { NAME_MAX, render as settings } from './views/settings.js'
 import { render as tasks, reset as resetTasks } from './views/tasks.js'
+import { badge as timerBadge, render as timer, reset as resetTimer, startClock } from './views/timer.js'
 
 const VIEWS = {
   home: { label: '홈', render: home },
   tasks: { label: '할 일', render: tasks },
   scrum: { label: '스크럼', render: scrum },
+  timer: { label: '타이머', render: timer },
   schedule: { label: '일정', render: schedule },
   settings: { label: '설정', render: settings },
 }
@@ -67,6 +69,7 @@ const drawTop = (me) => {
   const route = routeName()
   return top.replaceChildren(
     h('div', { class: 'who' }, h('b', null, state.data.settings.team_name), h('span', null, me.name)),
+    (route !== 'timer' && timerBadge()) || '',
     h('nav', { 'aria-label': '메뉴' }, Object.entries(VIEWS).map(([name, view]) =>
       h('a', { href: `#${name}`, 'aria-current': name === route ? 'page' : null }, view.label))))
 }
@@ -233,6 +236,7 @@ const signOut = async () => {
   localStorage.removeItem(MEMBER_KEY)
   resetTasks()
   resetScrum()
+  resetTimer()
   setState({ memberId: null })
   endSession('')
 }
@@ -252,6 +256,7 @@ const start = async () => {
   window.addEventListener('online', () => (loader ? loader.refresh() : setHealth({ load: true })))
   // 스크럼은 글이 길어서 저장하지 않고 닫으면 아깝다.
   window.addEventListener('beforeunload', (event) => { if (hasDraft(root, SCRUM_PREFIX)) event.preventDefault() })
+  startClock(() => { if (state.data) painter.request() })
   setInterval(() => { if (state.data) painter.request() }, CLOCK_MS)
   setInterval(() => { if (!health.live) loader?.refresh() }, POLL_MS)
   // 로그인 갱신이 늦어지면 빈 화면 대신 상황을 알린다.
