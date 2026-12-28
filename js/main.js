@@ -21,6 +21,8 @@ const VIEWS = {
 
 const MEMBER_KEY = 'dashboard.memberId'
 const CLOCK_MS = 60_000
+const POLL_MS = 30_000
+const SLOW_START_MS = 1_000
 
 const root = document.getElementById('app')
 const top = document.getElementById('top')
@@ -35,7 +37,13 @@ let state = { signedIn: false, data: null, notice: '', memberId: localStorage.ge
 const saving = new Set()
 
 const setState = (patch) => { state = { ...state, ...patch } }
-const showOffline = (offline) => { connection.hidden = !offline }
+
+// 읽기와 실시간 알림이 모두 정상일 때만 "연결 끊김"을 숨긴다.
+let health = { load: true, live: true }
+const setHealth = (patch) => {
+  health = { ...health, ...patch }
+  connection.hidden = health.load && health.live
+}
 
 const routeName = () => {
   const name = location.hash.slice(1)
@@ -120,6 +128,7 @@ const save = async (action, { form = null, resetKeys = [], message = '' } = {}) 
     refillFields(root, cleared)
     toast(saveErrorText(error), true)
     painter.request({ own: true })
+    loader?.refresh() // 접속이 끝났거나 조원이 지운 항목이면 화면에 드러나게 한다.
     return false
   } finally {
     saving.delete(lock)
@@ -149,7 +158,7 @@ const disconnect = () => {
 
 const endSession = (notice) => {
   disconnect()
-  showOffline(false)
+  setHealth({ load: true, live: true })
   setState({ signedIn: false, data: null, notice })
   painter.paintNow()
 }
@@ -165,7 +174,7 @@ const connect = () => {
       return store.loadAll()
     },
     onData: (data) => {
-      showOffline(false)
+      setHealth({ load: true })
       // 읽는 사이 내가 저장했다면 이 결과는 옛 내용이다. 저장이 부른 다음 읽기를 기다린다.
       if (writesAtStart !== writes) return
       const first = !state.data
@@ -176,14 +185,14 @@ const connect = () => {
     onError: (error) => {
       if (error.kind === 'denied') return endSession('접속이 끝났어요. 팀 코드를 다시 넣어 주세요.')
       if (error.name !== 'StoreError') console.error(error)
-      return showOffline(true)
+      return setHealth({ load: false })
     },
   })
   unsubscribe = store.subscribe({
     onChange: () => loader?.refresh(),
     onStatus: (status) => {
-      if (status === 'offline') showOffline(true)
-      else loader?.refresh()
+      setHealth({ live: status !== 'offline' })
+      loader?.refresh()
     },
   })
   loader.refresh()
@@ -225,10 +234,15 @@ const start = async () => {
   }
   store = demo ? createDemoStore() : await connectSupabase(SUPABASE)
   window.addEventListener('hashchange', () => { painter.paintNow(); window.scrollTo(0, 0) })
-  window.addEventListener('offline', () => showOffline(true))
-  window.addEventListener('online', () => loader?.refresh())
+  window.addEventListener('offline', () => setHealth({ load: false }))
+  window.addEventListener('online', () => (loader ? loader.refresh() : setHealth({ load: true })))
   setInterval(() => { if (state.data) painter.request() }, CLOCK_MS)
-  if (await store.hasSession()) connect()
+  setInterval(() => { if (!health.live) loader?.refresh() }, POLL_MS)
+  // 로그인 갱신이 늦어지면 빈 화면 대신 상황을 알린다.
+  const slowStart = setTimeout(() => renderConnecting(root, { retry: () => location.reload() }), SLOW_START_MS)
+  const resumed = await store.hasSession()
+  clearTimeout(slowStart)
+  if (resumed) connect()
   else draw()
 }
 

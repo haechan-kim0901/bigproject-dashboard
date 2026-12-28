@@ -5,7 +5,7 @@ import { createSupabaseStore } from '../../js/store/supabase.js'
 const TEAM_EMAIL = 'team@example.invalid'
 
 // 부른 순서를 기록하고 정해 둔 답을 돌려주는 가짜 client
-const make = ({ rows = [], error = null, status = 200, signInError = null } = {}) => {
+const make = ({ rows = [], error = null, status = 200, signInError = null, sessionError = null, signOutError = null } = {}) => {
   const calls = []
   const channel = {
     on: (type, filter, handler) => { channel.change = handler; return channel },
@@ -26,8 +26,8 @@ const make = ({ rows = [], error = null, status = 200, signInError = null } = {}
     removeChannel: async () => { calls.push(['removeChannel']) },
     auth: {
       signInWithPassword: async (input) => { calls.push(['signIn', input]); return { error: signInError } },
-      signOut: async (options) => { calls.push(['signOut', options]); return { error: null } },
-      getSession: async () => ({ data: { session: null }, error: null }),
+      signOut: async (options) => { calls.push(['signOut', options]); return { error: signOutError } },
+      getSession: async () => ({ data: { session: null }, error: sessionError }),
     },
   }
   return { calls, channel, client, store: createSupabaseStore({ client, teamEmail: TEAM_EMAIL, debounceMs: 5 }) }
@@ -121,4 +121,34 @@ test('같은 항목의 저장은 누른 순서대로 보낸다', async () => {
   const store = createSupabaseStore({ client: { from }, teamEmail: TEAM_EMAIL })
   await Promise.all([store.update('deliverables', 'a', { done: true }), store.update('deliverables', 'a', { done: false })])
   assert.deepEqual(order, [true, false])
+})
+
+const RETRYABLE = { name: 'AuthRetryableFetchError', status: 0, message: 'fetch failed' }
+
+test('로그인 갱신이 잠시 실패한 것은 접속 종료가 아니라 연결 문제다', async () => {
+  const refused = { error: { code: '42501' }, status: 401, sessionError: RETRYABLE }
+  await assert.rejects(make(refused).store.loadAll(), { kind: 'network' })
+  await assert.rejects(make(refused).store.insert('tasks', {}), { kind: 'network' })
+  await assert.rejects(make({ rows: [], sessionError: RETRYABLE }).store.loadAll(), { kind: 'network' })
+  assert.equal(await make({ sessionError: RETRYABLE }).store.hasSession(), true)
+})
+
+test('인터넷이 끊겨도 이 기기에서는 나갈 수 있다', async () => {
+  await make({ signOutError: RETRYABLE }).store.signOut()
+})
+
+test('마감 시각은 시와 분만 돌려준다', async () => {
+  assert.equal((await make({ rows: [{ no: 1, due_time: '17:00:00' }] }).store.update('weeks', 1, {})).due_time, '17:00')
+})
+
+test('실시간 서버가 답하지 않으면 스스로 알리고, 같은 상태는 되풀이하지 않는다', async () => {
+  const { client, channel } = make()
+  const statuses = []
+  const store = createSupabaseStore({ client, teamEmail: TEAM_EMAIL, joinMs: 5 })
+  const stop = store.subscribe({ onChange: () => {}, onStatus: (status) => statuses.push(status) })
+  await pause(20)
+  assert.deepEqual(statuses, ['offline'])
+  channel.status('CHANNEL_ERROR'); channel.status('CHANNEL_ERROR'); channel.status('SUBSCRIBED')
+  assert.deepEqual(statuses, ['offline', 'online'])
+  stop()
 })

@@ -1,5 +1,7 @@
 import { createSupabaseStore } from './store/supabase.js'
 
+const REQUEST_TIMEOUT_MS = 15_000
+
 // 배포 파일은 전역 변수 supabase를 만드는 일반 script다. 예시 화면에서는 받지 않는다.
 const loadLibrary = () => new Promise((resolve, reject) => {
   const script = document.createElement('script')
@@ -11,6 +13,9 @@ const loadLibrary = () => new Promise((resolve, reject) => {
 
 export const connectSupabase = async ({ url, publishableKey, teamEmail }) => {
   await loadLibrary()
-  const client = window.supabase.createClient(url, publishableKey, { auth: { detectSessionInUrl: false } })
+  const client = window.supabase.createClient(url, publishableKey, {
+    auth: { detectSessionInUrl: false },
+    db: { timeout: REQUEST_TIMEOUT_MS },
+  })
   return createSupabaseStore({ client, teamEmail })
 }

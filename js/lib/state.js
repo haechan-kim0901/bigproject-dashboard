@@ -3,10 +3,12 @@ import { keyOf } from '../store/keys.js'
 const ORDER = { weeks: 'no', stages: 'sort', members: 'sort' }
 
 // 저장소는 순서를 보장하지 않으므로 화면에 쓰기 전에 정렬한다.
+const compare = (a, b) => (a < b ? -1 : Number(a > b))
+
 export const inOrder = (data) => ({
   ...data,
   ...Object.fromEntries(Object.entries(ORDER).map(([table, column]) =>
-    [table, [...data[table]].sort((a, b) => a[column] - b[column])])),
+    [table, [...data[table]].sort((a, b) => a[column] - b[column] || compare(a[keyOf(table)], b[keyOf(table)]))])),
 })
 
 export const applyRow = (data, table, row) => {

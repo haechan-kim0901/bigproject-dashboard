@@ -31,6 +31,8 @@ before(async () => {
   await db.exec(await sqlFile('001_schema.sql'))
   await db.exec(await sqlFile('002_seed.sql'))
   await db.exec(`insert into auth.users values ('${TEAM}'), ('${STRANGER}'); insert into private.team_account values ('${TEAM}')`)
+  // 빈 표로는 "0행"이 아무것도 증명하지 못하므로 한 줄씩 넣어 둔다.
+  for (const [table, row] of Object.entries(NEW_ROWS)) await db.exec(`insert into public.${table} ${row}`)
 })
 after(() => db.close())
 
@@ -57,7 +59,11 @@ test('등록되지 않은 계정은 읽지도 쓰지도 못한다', async () => 
     assert.equal((await as('authenticated', STRANGER, (tx) => tx.query(`select * from public.${table}`))).rows.length, 0, table)
     assert.equal((await as('authenticated', STRANGER, (tx) => tx.query(`update public.${table} set ${KEY[table]} = ${KEY[table]}`))).affectedRows, 0, table)
   }
-  for (const [table, row] of Object.entries(NEW_ROWS)) await denied('authenticated', STRANGER, `insert into public.${table} ${row}`)
+  for (const [table, row] of Object.entries(NEW_ROWS)) {
+    await denied('authenticated', STRANGER, `insert into public.${table} ${row}`)
+    assert.equal((await as('authenticated', STRANGER, (tx) => tx.query(`delete from public.${table}`))).affectedRows, 0, table)
+    assert.equal((await as('authenticated', TEAM, (tx) => tx.query(`select * from public.${table}`))).rows.length, 1, table)
+  }
 })
 
 test('팀 계정은 앱이 쓰는 일을 할 수 있다', async () => {
@@ -85,9 +91,9 @@ test('팀 계정 목록은 앱에서 볼 수 없다', async () => {
 test('조원을 지우면 할 일은 담당자 없이 남는다', async () => {
   await as('authenticated', TEAM, async (tx) => {
     const { rows: [member] } = await tx.query(`insert into public.members (name) values ('팀원A') returning id`)
-    await tx.query(`insert into public.tasks (title, assignee_id) values ('할 일', $1)`, [member.id])
+    await tx.query(`insert into public.tasks (title, assignee_id) values ('맡은 일', $1)`, [member.id])
     await tx.query('delete from public.members where id = $1', [member.id])
-    assert.deepEqual((await tx.query('select title, assignee_id from public.tasks')).rows, [{ title: '할 일', assignee_id: null }])
+    assert.deepEqual((await tx.query("select title, assignee_id from public.tasks where title = '맡은 일'")).rows, [{ title: '맡은 일', assignee_id: null }])
   })
 })
 

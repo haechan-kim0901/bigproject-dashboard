@@ -55,3 +55,8 @@ test('미룬 마감이 남아 있으면 그 주차를 계속 보여준다', () =
   assert.equal(currentWeek(weeks({}), '2027-01-09').no, 2)
   assert.equal(currentWeek(weeks({ submitted: true }), '2027-01-09').no, 3)
 })
+
+test('순서가 같은 조원은 읽을 때마다 자리가 바뀌지 않는다', () => {
+  const ids = (members) => inOrder({ ...data, members }).members.map((m) => m.id)
+  assert.deepEqual(ids([{ id: 'b', sort: 1 }, { id: 'a', sort: 1 }]), ids([{ id: 'a', sort: 1 }, { id: 'b', sort: 1 }]))
+})
