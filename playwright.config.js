@@ -1,9 +1,10 @@
 import { defineConfig, devices } from '@playwright/test'
 
-const PORT = 4173
+const PORT = 4174
 
 export default defineConfig({
   testDir: 'tests/e2e',
+  globalSetup: './tests/e2e/warm-up.js',
   fullyParallel: true,
   workers: 3,
   timeout: 15_000,

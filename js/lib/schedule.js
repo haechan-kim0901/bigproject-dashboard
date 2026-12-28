@@ -13,9 +13,12 @@ export const shortDate = (date) => {
   return `${month}/${day}`
 }
 
+// 마감을 뒤로 미뤘고 아직 내지 않았다면 마감까지 그 주차에 머문다.
+const lastDay = (week) => (!week.submitted && week.due_date > week.end_date ? week.due_date : week.end_date)
+
 export const currentWeek = (weeks, today) => {
   const ordered = [...weeks].sort((a, b) => a.no - b.no)
-  return ordered.find((week) => week.end_date >= today) ?? ordered.at(-1)
+  return ordered.find((week) => lastDay(week) >= today) ?? ordered.at(-1)
 }
 
 export const daysUntil = (date, today) => Math.round((Date.parse(date) - Date.parse(today)) / DAY_MS)

@@ -1,10 +1,12 @@
 import { SUPABASE } from './config.js'
 import { createDemoStore } from './demo.js'
 import { h, toast } from './lib/dom.js'
-import { clearAllDrafts, settle, snapshot } from './lib/drafts.js'
+import { clearAllDrafts, clearFields, refillFields, settle, snapshot } from './lib/drafts.js'
+import { createLoader } from './lib/loader.js'
 import { createPainter } from './lib/painter.js'
+import { applyRow, dropRow, inOrder } from './lib/state.js'
 import { render as home } from './views/home.js'
-import { renderNamePicker, renderNotConnected, renderSignIn } from './views/login.js'
+import { renderConnecting, renderNamePicker, renderNotConnected, renderSignIn } from './views/login.js'
 import { render as schedule } from './views/schedule.js'
 import { NAME_MAX, render as settings } from './views/settings.js'
 import { render as tasks } from './views/tasks.js'
@@ -18,7 +20,6 @@ const VIEWS = {
 
 const MEMBER_KEY = 'dashboard.memberId'
 const CLOCK_MS = 60_000
-const NETWORK_MESSAGE = '저장하지 못했어요. 인터넷 연결을 확인해 주세요.'
 
 const root = document.getElementById('app')
 const top = document.getElementById('top')
@@ -26,20 +27,22 @@ const connection = document.getElementById('connection')
 const demo = new URLSearchParams(location.search).has('demo')
 
 let store
-let state = { data: null, memberId: localStorage.getItem(MEMBER_KEY) }
-let latestLoad = 0
+let loader = null
 let unsubscribe = null
+let writes = 0
+let state = { signedIn: false, data: null, notice: '', memberId: localStorage.getItem(MEMBER_KEY) }
 const saving = new Set()
+
+const setState = (patch) => { state = { ...state, ...patch } }
+const showOffline = (offline) => { connection.hidden = !offline }
 
 const routeName = () => {
   const name = location.hash.slice(1)
   return name in VIEWS ? name : 'home'
 }
 
-const showOffline = (offline) => { connection.hidden = !offline }
-
 const setMember = (memberId) => {
-  state = { ...state, memberId }
+  setState({ memberId })
   if (memberId) localStorage.setItem(MEMBER_KEY, memberId)
   else localStorage.removeItem(MEMBER_KEY)
   painter.paintNow()
@@ -56,19 +59,14 @@ const drawTop = (me) => {
 }
 
 const draw = () => {
-  if (!state.data) {
-    drawTop(null)
-    renderSignIn(root, { demo, signIn })
-    return
-  }
-  const me = state.data.members.find((member) => member.id === state.memberId)
+  const { data, memberId, notice, signedIn } = state
+  const me = data?.members.find((member) => member.id === memberId)
   drawTop(me)
-  if (!me) {
-    renderNamePicker(root, { data: state.data, chooseMember: setMember, addMember })
-    return
-  }
-  VIEWS[routeName()].render(root, {
-    data: state.data, me, now: new Date(), store, save,
+  if (!signedIn) return renderSignIn(root, { demo, notice, signIn })
+  if (!data) return renderConnecting(root, { retry: () => loader.refresh() })
+  if (!me) return renderNamePicker(root, { data, chooseMember: setMember, addMember })
+  return VIEWS[routeName()].render(root, {
+    data, me, now: new Date(), store: trackedStore, save,
     repaint: () => painter.request({ own: true }),
     changeMember: () => setMember(null),
     signOut,
@@ -77,47 +75,58 @@ const draw = () => {
 
 const painter = createPainter(root, draw)
 
-const refresh = async (options) => {
-  const load = latestLoad + 1
-  latestLoad = load
-  try {
-    const data = await store.loadAll()
-    if (load !== latestLoad) return
-    state = { ...state, data }
-    showOffline(false)
-  } catch (error) {
-    if (load !== latestLoad) return
-    console.error(error)
-    showOffline(true)
-  }
-  if (state.data) painter.request(options)
+const afterWrite = (data) => {
+  writes += 1
+  setState({ data })
+}
+
+// 저장에 성공한 행은 다시 읽기를 기다리지 않고 바로 화면 데이터에 반영한다.
+const trackedStore = {
+  async insert(table, row) {
+    const saved = await store.insert(table, row)
+    if (state.data) afterWrite(applyRow(state.data, table, saved))
+    return saved
+  },
+  async update(table, key, patch) {
+    const saved = await store.update(table, key, patch)
+    if (state.data) afterWrite(applyRow(state.data, table, saved))
+    return saved
+  },
+  async remove(table, key) {
+    await store.remove(table, key)
+    if (state.data) afterWrite(dropRow(state.data, table, key))
+  },
 }
 
 const saveErrorText = (error) => {
-  if (error.kind === 'network') return NETWORK_MESSAGE
+  if (error.kind === 'network') return '저장하지 못했어요. 인터넷 연결을 확인해 주세요.'
   if (error.kind === 'denied') return '저장하지 못했어요. 이미 삭제되었거나 권한이 없는 항목이에요.'
   return '저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.'
 }
 
-// 저장이 끝난 뒤에만 화면을 바꾼다. form을 주면 저장하는 동안 다시 눌러도 한 번만 저장한다.
+// resetKeys: 추가하자마자 비우는 칸. 실패하면 되돌려 놓는다.
+// 비우는 칸이 없는 form은 저장이 끝날 때까지 한 번만 저장한다.
 const save = async (action, { form = null, resetKeys = [], message = '' } = {}) => {
   const submitted = form ? snapshot(form) : new Map()
-  const lock = submitted.keys().next().value
+  const lock = resetKeys.length ? null : submitted.keys().next().value
   if (lock && saving.has(lock)) return false
   if (lock) saving.add(lock)
+  const cleared = clearFields(root, submitted, resetKeys)
   try {
     await action()
   } catch (error) {
     if (error.name !== 'StoreError') console.error(error)
+    refillFields(root, cleared)
     toast(saveErrorText(error), true)
     painter.request({ own: true })
     return false
   } finally {
     saving.delete(lock)
   }
-  settle(root, submitted, resetKeys)
+  settle(root, submitted)
   if (message) toast(message)
-  await refresh({ own: true })
+  painter.request({ own: true })
+  loader?.refresh()
   return true
 }
 
@@ -126,38 +135,70 @@ const addMember = async (form, input) => {
   if (!name || name.length > NAME_MAX) return toast(`이름을 ${NAME_MAX}자 안으로 입력해 주세요.`, true)
   let member
   const sort = Math.max(0, ...state.data.members.map((item) => item.sort)) + 1
-  const saved = await save(async () => { member = await store.insert('members', { name, sort }) }, { form, resetKeys: ['gate-name'] })
+  const saved = await save(async () => { member = await trackedStore.insert('members', { name, sort }) }, { form, resetKeys: ['gate-name'] })
   return saved && setMember(member.id)
 }
 
-const listen = () => {
+const disconnect = () => {
+  loader?.stop()
   unsubscribe?.()
-  unsubscribe = store.subscribe({
-    onChange: () => refresh(),
-    onStatus: (status) => {
-      showOffline(status === 'offline')
-      if (status === 'online') refresh()
-    },
-  })
+  loader = null
+  unsubscribe = null
 }
 
-const openDashboard = async () => {
-  state = { ...state, data: await store.loadAll() }
-  listen()
+const endSession = (notice) => {
+  disconnect()
+  showOffline(false)
+  setState({ signedIn: false, data: null, notice })
   painter.paintNow()
+}
+
+const connect = () => {
+  disconnect()
+  setState({ signedIn: true, data: null, notice: '' })
+  painter.paintNow()
+  let writesAtStart = 0
+  loader = createLoader({
+    load: () => {
+      writesAtStart = writes
+      return store.loadAll()
+    },
+    onData: (data) => {
+      showOffline(false)
+      // 읽는 사이 내가 저장했다면 이 결과는 옛 내용이다. 저장이 부른 다음 읽기를 기다린다.
+      if (writesAtStart !== writes) return
+      const first = !state.data
+      setState({ data: inOrder(data) })
+      if (first) painter.paintNow()
+      else painter.request()
+    },
+    onError: (error) => {
+      if (error.kind === 'denied') return endSession('접속이 끝났어요. 팀 코드를 다시 넣어 주세요.')
+      if (error.name !== 'StoreError') console.error(error)
+      return showOffline(true)
+    },
+  })
+  unsubscribe = store.subscribe({
+    onChange: () => loader?.refresh(),
+    onStatus: (status) => {
+      if (status === 'offline') showOffline(true)
+      else loader?.refresh()
+    },
+  })
+  loader.refresh()
 }
 
 // 문제가 있으면 보여줄 문구를, 없으면 null을 돌려준다.
 const signIn = async (code) => {
   try {
     await store.signIn(code)
-    await openDashboard()
-    return null
   } catch (error) {
     if (error.kind === 'code') return '팀 코드가 맞지 않아요.'
     console.error(error)
     return '연결하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.'
   }
+  connect()
+  return null
 }
 
 const signOut = async () => {
@@ -168,13 +209,11 @@ const signOut = async () => {
     toast('나가지 못했어요. 다시 시도해 주세요.', true)
     return
   }
-  unsubscribe?.()
-  unsubscribe = null
-  latestLoad += 1
-  clearAllDrafts()
   root.replaceChildren()
-  state = { ...state, data: null }
-  setMember(null)
+  clearAllDrafts()
+  localStorage.removeItem(MEMBER_KEY)
+  setState({ memberId: null })
+  endSession('')
 }
 
 const start = async () => {
@@ -185,16 +224,13 @@ const start = async () => {
   store = createDemoStore()
   window.addEventListener('hashchange', () => { painter.paintNow(); window.scrollTo(0, 0) })
   window.addEventListener('offline', () => showOffline(true))
-  window.addEventListener('online', () => { if (state.data) refresh() })
+  window.addEventListener('online', () => loader?.refresh())
   setInterval(() => { if (state.data) painter.request() }, CLOCK_MS)
-  try {
-    if (await store.hasSession()) await openDashboard()
-    else draw()
-  } catch (error) {
-    console.error(error)
-    draw()
-    showOffline(true)
-  }
+  if (await store.hasSession()) connect()
+  else draw()
 }
 
-start()
+start().catch((error) => {
+  console.error(error)
+  root.replaceChildren(h('p', null, '화면을 열지 못했어요. 새로고침해 주세요.'))
+})

@@ -1,8 +1,6 @@
 import { DELIVERABLES, SCRUM_ENTRIES, STAGES, WEEKS } from '../lib/seed.js'
 import { StoreError } from './errors.js'
-
-const KEY_COLUMN = { weeks: 'no', stages: 'key' }
-const keyOf = (table) => KEY_COLUMN[table] ?? 'id'
+import { keyOf } from './keys.js'
 
 const EMPTY = {
   settings: [{ id: 1, team_name: '우리 조' }],

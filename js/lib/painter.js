@@ -1,4 +1,4 @@
-import { captureFocus, collectDrafts, isDirty, restoreDrafts, restoreFocus } from './drafts.js'
+import { captureFocus, collectDrafts, restoreDrafts, restoreFocus } from './drafts.js'
 
 const TYPING_IDLE_MS = 10_000
 const FLUSH_DELAY_MS = 60
@@ -6,7 +6,7 @@ const FLUSH_EVERY_MS = 5_000
 
 // 입력이나 누르기를 방해하지 않는 때를 골라 화면을 다시 그린다.
 export const createPainter = (root, draw) => {
-  let pending = false
+  let pending = null // 미뤄 둔 그리기. { own }: 내 저장 때문에 그리는지
   let composing = false
   let pressing = false
   let lastInput = -Infinity
@@ -17,15 +17,11 @@ export const createPainter = (root, draw) => {
     return performance.now() - lastInput < TYPING_IDLE_MS
   }
 
-  const mustWait = (own) => {
-    if (composing || pressing) return true
-    if (!own) return typingNow()
-    const node = document.activeElement
-    return typingNow() && 'key' in node.dataset && isDirty(node)
-  }
+  // 내 저장은 쓰던 글이 있어도 바로 보여준다. 글과 커서는 다시 그린 뒤 되돌린다.
+  const mustWait = (own) => composing || pressing || (!own && typingNow())
 
   const paintNow = () => {
-    pending = false
+    pending = null
     const focus = captureFocus(root)
     const { scrollX, scrollY } = window
     collectDrafts(root)
@@ -36,11 +32,12 @@ export const createPainter = (root, draw) => {
   }
 
   const request = ({ own = false } = {}) => {
-    if (mustWait(own)) pending = true
+    if (mustWait(own)) pending = { own: own || Boolean(pending?.own) }
     else paintNow()
   }
 
-  const flushSoon = () => setTimeout(() => { if (pending) request() }, FLUSH_DELAY_MS)
+  const flush = () => { if (pending) request(pending) }
+  const flushSoon = () => setTimeout(flush, FLUSH_DELAY_MS)
   const touch = () => { lastInput = performance.now() }
 
   root.addEventListener('compositionstart', () => { composing = true })
@@ -51,10 +48,10 @@ export const createPainter = (root, draw) => {
   root.addEventListener('focusout', () => { composing = false; flushSoon() })
   root.addEventListener('pointerdown', () => { pressing = true; touch() })
   for (const name of ['pointerup', 'pointercancel']) {
-    window.addEventListener(name, () => setTimeout(() => { pressing = false; if (pending) request() }, FLUSH_DELAY_MS))
+    window.addEventListener(name, () => setTimeout(() => { pressing = false; flush() }, FLUSH_DELAY_MS))
   }
   window.addEventListener('blur', () => { pressing = false })
-  setInterval(() => { if (pending) request() }, FLUSH_EVERY_MS)
+  setInterval(flush, FLUSH_EVERY_MS)
 
   return { request, paintNow }
 }

@@ -10,7 +10,10 @@ const DATE_KEY = 'new-date'
 const FIELD_OPTIONS = [['', '분야 없음'], ...[...FIELDS, ...FINAL_FIELDS].map((name) => [name, name])]
 
 let mineOnly = false
-let editingId = null
+let editingIds = new Set()
+
+const startEditing = (id) => { editingIds = new Set([...editingIds, id]) }
+const stopEditing = (id) => { editingIds = new Set([...editingIds].filter((item) => item !== id)) }
 
 const addForm = ({ data, me, save, store }) => {
   const onsubmit = async (event) => {
@@ -32,7 +35,7 @@ const editForm = (task, { data, save, store, repaint }) => {
   const prefix = `edit-${task.id}-`
   const cancel = (event) => {
     revertFields(event.currentTarget.form)
-    editingId = null
+    stopEditing(task.id)
     repaint()
   }
   const onsubmit = async (event) => {
@@ -43,7 +46,7 @@ const editForm = (task, { data, save, store, repaint }) => {
     const patch = pick(result.value, changedNames(form))
     const update = async () => {
       if (Object.keys(patch).length) await store.update('tasks', task.id, patch)
-      editingId = null
+      stopEditing(task.id)
     }
     return save(update, { form, message: '저장했어요.' })
   }
@@ -97,7 +100,7 @@ const controls = (task, { save, store }) => h('div', { class: 'task-row' },
     h('span', null, '막힘')))
 
 const actions = (task, { save, store, repaint }) => h('div', { class: 'actions' },
-  h('button', { type: 'button', class: 'plain', 'data-focus': `edit-${task.id}`, onclick: () => { editingId = task.id; repaint() } }, '수정'),
+  h('button', { type: 'button', class: 'plain', 'data-focus': `edit-${task.id}`, onclick: () => { startEditing(task.id); repaint() } }, '수정'),
   h('button', {
     type: 'button', class: 'plain',
     onclick: () => {
@@ -107,7 +110,7 @@ const actions = (task, { save, store, repaint }) => h('div', { class: 'actions' 
   }, '삭제'))
 
 const card = (task, context) => {
-  const editing = editingId === task.id
+  const editing = editingIds.has(task.id)
   return h('article', { class: task.blocked ? 'task is-blocked' : 'task', 'aria-label': task.title },
     editing
       ? editForm(task, context)

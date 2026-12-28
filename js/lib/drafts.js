@@ -24,12 +24,24 @@ export const clearAllDrafts = () => drafts.clear()
 export const snapshot = (form) => new Map(fieldsIn(form).map((node) => [node.dataset.key, node.value]))
 
 // 저장된 값은 쓰던 내용에서 뺀다. 저장하는 사이 더 고친 칸은 그대로 둔다.
-export const settle = (root, submitted, resetKeys) => submitted.forEach((value, key) => {
+export const settle = (root, submitted) => submitted.forEach((value, key) => {
   if (drafts.get(key) === value) drafts.delete(key)
   const node = findField(root, key)
-  if (!node || node.value !== value) return
-  if (resetKeys.includes(key)) node.value = ''
-  node.dataset.initial = node.value
+  if (node?.value === value) node.dataset.initial = value
+})
+
+export const clearFields = (root, submitted, keys) => new Map(keys.map((key) => {
+  drafts.delete(key)
+  const node = findField(root, key)
+  if (node) node.value = ''
+  return [key, submitted.get(key)]
+}))
+
+// 그사이 새로 쓴 글이 있으면 덮어쓰지 않는다.
+export const refillFields = (root, cleared) => cleared.forEach((value, key) => {
+  const node = findField(root, key)
+  if (node && !node.value) node.value = value
+  else if (!node && !drafts.has(key) && value) drafts.set(key, value)
 })
 
 export const formValues = (form) =>
