@@ -5,14 +5,19 @@ import { clearAllDrafts, settle, snapshot } from './lib/drafts.js'
 import { createPainter } from './lib/painter.js'
 import { render as home } from './views/home.js'
 import { renderNamePicker, renderNotConnected, renderSignIn } from './views/login.js'
+import { render as schedule } from './views/schedule.js'
+import { NAME_MAX, render as settings } from './views/settings.js'
+import { render as tasks } from './views/tasks.js'
 
 const VIEWS = {
   home: { label: '홈', render: home },
+  tasks: { label: '할 일', render: tasks },
+  schedule: { label: '일정', render: schedule },
+  settings: { label: '설정', render: settings },
 }
 
 const MEMBER_KEY = 'dashboard.memberId'
 const CLOCK_MS = 60_000
-const NAME_MAX = 30
 const NETWORK_MESSAGE = '저장하지 못했어요. 인터넷 연결을 확인해 주세요.'
 
 const root = document.getElementById('app')
@@ -118,7 +123,7 @@ const save = async (action, { form = null, resetKeys = [], message = '' } = {}) 
 
 const addMember = async (form, input) => {
   const name = input.trim()
-  if (!name || name.length > NAME_MAX) return toast('이름을 30자 안으로 입력해 주세요.', true)
+  if (!name || name.length > NAME_MAX) return toast(`이름을 ${NAME_MAX}자 안으로 입력해 주세요.`, true)
   let member
   const sort = Math.max(0, ...state.data.members.map((item) => item.sort)) + 1
   const saved = await save(async () => { member = await store.insert('members', { name, sort }) }, { form, resetKeys: ['gate-name'] })

@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:unit": "node --test \"tests/unit/*.test.js\""
+    "start": "node tests/serve.js",
+    "test:unit": "node --test \"tests/unit/*.test.js\"",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1"

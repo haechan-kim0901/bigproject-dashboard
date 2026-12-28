@@ -54,7 +54,7 @@ test('심의 상태는 단계마다 따로 바뀐다', async ({ page }) => {
 
 test('조 이름과 조원을 고친다', async ({ page }) => {
   await go(page, '설정')
-  await page.getByLabel('조 이름').fill('3조')
+  await page.getByLabel('조 이름', { exact: true }).fill('3조')
   await page.getByRole('button', { name: '조 이름 저장' }).click()
   await expect(page.getByRole('banner')).toContainText('3조')
   await page.getByLabel('새 조원 이름').fill('팀원C')
