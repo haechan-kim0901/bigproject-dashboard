@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { enter, go, openDemo } from './helpers.js'
+import { column, enter, go, openDemo } from './helpers.js'
 
 test('틀린 코드로는 들어갈 수 없다', async ({ page }) => {
   await openDemo(page)
@@ -53,9 +53,35 @@ test('삭제된 조원은 이름을 다시 고른다', async ({ page }) => {
 
 test('가로로 넘치는 화면이 없다', async ({ page }) => {
   await enter(page)
-  for (const name of ['홈', '할 일', '일정', '설정']) {
+  for (const name of ['홈', '할 일', '스크럼', '일정', '설정']) {
     await go(page, name)
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(overflow, name).toBeLessThanOrEqual(0)
   }
+})
+
+test('내 할 일을 급한 순서로 보여주고 홈에서 끝낸다', async ({ page }) => {
+  await enter(page)
+  await page.evaluate(async () => {
+    const { members } = await window.__store.loadAll()
+    const mine = members.find((m) => m.name === '팀원A').id
+    await window.__store.insert('tasks', { title: '늦은 일', assignee_id: mine, due_date: '2026-12-27' })
+    await window.__store.insert('tasks', { title: '오늘 일', assignee_id: mine, due_date: '2026-12-28' })
+  })
+  const items = page.getByRole('region', { name: '내 할 일' }).getByRole('listitem')
+  await expect(items).toHaveText([/늦은 일.*12\/27 지남/, /오늘 일.*오늘까지/, /활용할 공공데이터 찾기.*내일까지/])
+  await page.getByRole('checkbox', { name: /늦은 일/ }).click()
+  await expect(items).toHaveCount(2)
+  await go(page, '할 일')
+  await expect(column(page, '완료').getByRole('article', { name: '늦은 일' })).toBeVisible()
+})
+
+test('조원별로 지금 하는 일을 보여준다', async ({ page }) => {
+  await enter(page)
+  const people = page.getByRole('region', { name: '조원별 현황' })
+  const b = people.getByRole('listitem', { name: '팀원B' })
+  await expect(b).toContainText('조별 과제 정의서 초안 쓰기')
+  await expect(b).toContainText('진행 중 1')
+  await expect(people.getByRole('listitem', { name: '팀원A' })).toContainText('막힘 1')
+  await expect(people.getByRole('listitem', { name: '담당자 없음' })).toContainText('예정 1')
 })

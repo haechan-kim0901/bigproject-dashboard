@@ -1,34 +1,49 @@
 import { field, h, select, toast } from '../lib/dom.js'
 import { changedNames, formValues, pick, revertFields } from '../lib/drafts.js'
-import { shortDate, todayInSeoul } from '../lib/schedule.js'
+import { dueWord, shortDate, todayInSeoul } from '../lib/schedule.js'
 import { FIELDS, FINAL_FIELDS } from '../lib/seed.js'
-import { filterMine, groupByStatus, STATUSES, statusPatch, validateTask } from '../lib/tasks.js'
-import { memberName, memberOptions } from './shared.js'
+import { filterTasks, groupByStatus, isLate, NONE, STATUSES, statusPatch, validateTask } from '../lib/tasks.js'
+import { memberName, memberOptions, NO_ASSIGNEE } from './shared.js'
 
 const TITLE_KEY = 'new-title'
 const DATE_KEY = 'new-date'
-const FIELD_OPTIONS = [['', '분야 없음'], ...[...FIELDS, ...FINAL_FIELDS].map((name) => [name, name])]
+const NO_FIELD = '분야 없음'
+const FIELD_NAMES = [...FIELDS, ...FINAL_FIELDS].map((name) => [name, name])
+const FIELD_OPTIONS = [['', NO_FIELD], ...FIELD_NAMES]
+const DONE_SHOWN = 5
 
-let mineOnly = false
+let filter = { person: '', field: '' }
+let allDone = false
+let optionsOpen = false // 휴대폰에서 새 할 일의 담당자, 기한, 분야를 펼쳤는지
+let openIds = new Set()
 let editingIds = new Set()
 
 const startEditing = (id) => { editingIds = new Set([...editingIds, id]) }
 const stopEditing = (id) => { editingIds = new Set([...editingIds].filter((item) => item !== id)) }
 
-const addForm = ({ data, me, save, store }) => {
+const toggleOpen = (id) => {
+  openIds = openIds.has(id) ? new Set([...openIds].filter((item) => item !== id)) : new Set([...openIds, id])
+}
+
+const addForm = ({ data, me, repaint, save, store }) => {
   const onsubmit = async (event) => {
     event.preventDefault()
     const form = event.currentTarget
     const result = validateTask(formValues(form))
     if (!result.ok) return toast(result.message, true)
-    return save(() => store.insert('tasks', result.value), { form, resetKeys: [TITLE_KEY, DATE_KEY] })
+    const hidden = !filterTasks([result.value], filter).length
+    return save(() => store.insert('tasks', result.value), {
+      form, resetKeys: [TITLE_KEY, DATE_KEY],
+      message: hidden ? '추가했어요. 지금 고른 조건에서는 보이지 않아요.' : '',
+    })
   }
-  return h('form', { class: 'quick', onsubmit },
+  return h('form', { class: optionsOpen ? 'quick' : 'quick short', onsubmit },
     field('새 할 일', h('input', { name: 'title', 'data-key': TITLE_KEY, autocomplete: 'off', placeholder: '제목만 적고 Enter' })),
     field('담당자', select({ name: 'assignee_id', 'data-key': 'new-assignee', value: me.id }, memberOptions(data.members))),
     field('기한', h('input', { name: 'due_date', type: 'date', 'data-key': DATE_KEY })),
     field('분야', select({ name: 'field', 'data-key': 'new-field', value: '' }, FIELD_OPTIONS)),
-    h('button', { class: 'primary' }, '추가'))
+    h('button', { class: 'primary' }, '추가'),
+    !optionsOpen && h('button', { type: 'button', class: 'plain more-options', onclick: () => { optionsOpen = true; repaint() } }, '담당자, 기한, 분야 정하기'))
 }
 
 const editForm = (task, { data, save, store, repaint }) => {
@@ -73,15 +88,25 @@ const reasonForm = (task, { save, store }) => {
 }
 
 const dueLabel = (task, today) => task.due_date && h('span', {
-  class: task.status !== 'done' && task.due_date < today ? 'late' : null,
-}, `${shortDate(task.due_date)}까지`)
+  class: isLate(task, today) ? 'late' : null,
+}, task.status === 'done' ? `기한 ${shortDate(task.due_date)}` : dueWord(task.due_date, today))
 
 const meta = (task, { data, now }) => {
   const parts = [memberName(data.members, task.assignee_id), dueLabel(task, todayInSeoul(now)), task.field].filter(Boolean)
   return h('p', { class: 'muted' }, parts.flatMap((part, index) => (index ? [' · ', part] : [part])))
 }
 
-const controls = (task, { save, store }) => h('div', { class: 'task-row' },
+const blockedToggle = (task, { save, store }) => h('label', { class: 'check' },
+  h('input', {
+    type: 'checkbox', checked: task.blocked, 'data-focus': `blocked-${task.id}`,
+    onchange: (event) => {
+      const blocked = event.currentTarget.checked
+      save(() => store.update('tasks', task.id, { blocked }))
+    },
+  }),
+  h('span', null, '막힘'))
+
+const controls = (task, { save, store, repaint }) => h('div', { class: 'task-row' },
   select({
     'aria-label': '상태', 'data-focus': `status-${task.id}`, value: task.status,
     onchange: (event) => {
@@ -89,15 +114,10 @@ const controls = (task, { save, store }) => h('div', { class: 'task-row' },
       save(() => store.update('tasks', task.id, statusPatch(status, new Date())))
     },
   }, STATUSES.map(({ key, label }) => [key, label])),
-  h('label', { class: 'check' },
-    h('input', {
-      type: 'checkbox', checked: task.blocked, 'data-focus': `blocked-${task.id}`,
-      onchange: (event) => {
-        const blocked = event.currentTarget.checked
-        save(() => store.update('tasks', task.id, { blocked }))
-      },
-    }),
-    h('span', null, '막힘')))
+  h('button', {
+    type: 'button', class: 'plain', 'data-focus': `more-${task.id}`, 'aria-expanded': String(openIds.has(task.id)),
+    onclick: () => { toggleOpen(task.id); repaint() },
+  }, openIds.has(task.id) ? '접기' : '더보기'))
 
 const actions = (task, { save, store, repaint }) => h('div', { class: 'actions' },
   h('button', { type: 'button', class: 'plain', 'data-focus': `edit-${task.id}`, onclick: () => { startEditing(task.id); repaint() } }, '수정'),
@@ -109,31 +129,50 @@ const actions = (task, { save, store, repaint }) => h('div', { class: 'actions' 
     },
   }, '삭제'))
 
+const details = (task, context) => h('div', { class: 'task-more' },
+  blockedToggle(task, context),
+  task.blocked && reasonForm(task, context),
+  actions(task, context))
+
 const card = (task, context) => {
   const editing = editingIds.has(task.id)
+  const open = openIds.has(task.id)
   return h('article', { class: task.blocked ? 'task is-blocked' : 'task', 'aria-label': task.title },
     editing
       ? editForm(task, context)
-      : [h('h3', null, task.title), meta(task, context), controls(task, context),
-        task.blocked && reasonForm(task, context), actions(task, context)])
+      : [h('h3', null, task.title), meta(task, context),
+        task.blocked && !open && h('p', { class: 'late' }, `막힘: ${task.blocked_reason || '이유를 아직 적지 않았어요.'}`),
+        controls(task, context), open && details(task, context)])
+}
+
+const filters = ({ data, me, repaint }) => {
+  const others = data.members.filter((member) => member.id !== me.id).map(({ id, name }) => [id, name])
+  const pickFilter = (name) => (event) => { filter = { ...filter, [name]: event.currentTarget.value }; repaint() }
+  return h('div', { class: 'filters' },
+    field('누구 일', select({ 'data-focus': 'filter-person', value: filter.person, onchange: pickFilter('person') },
+      [['', '모두'], [me.id, `나 (${me.name})`], ...others, [NONE, NO_ASSIGNEE]])),
+    field('어떤 분야', select({ 'data-focus': 'filter-field', value: filter.field, onchange: pickFilter('field') },
+      [['', '모두'], ...FIELD_NAMES, [NONE, NO_FIELD]])))
+}
+
+const column = ({ key, label }, tasks, context) => {
+  const folded = key === 'done' && !allDone && tasks.length > DONE_SHOWN
+  return h('section', { class: 'column', 'aria-label': label },
+    h('h2', null, `${label} `, h('span', null, String(tasks.length))),
+    tasks.length
+      ? (folded ? tasks.slice(0, DONE_SHOWN) : tasks).map((task) => card(task, context))
+      : h('p', { class: 'muted' }, '아직 없어요.'),
+    folded && h('button', { type: 'button', class: 'plain', onclick: () => { allDone = true; context.repaint() } }, `완료 ${tasks.length}개 모두 보기`))
 }
 
 export const render = (root, context) => {
-  const { data, me, repaint } = context
-  const groups = groupByStatus(mineOnly ? filterMine(data.tasks, me.id) : data.tasks)
+  const { data } = context
+  // 고른 조원이 삭제되면 모두 보여준다.
+  if (filter.person && filter.person !== NONE && !data.members.some(({ id }) => id === filter.person)) filter = { ...filter, person: '' }
+  const groups = groupByStatus(filterTasks(data.tasks, filter))
   root.replaceChildren(
     h('h1', null, '할 일'),
     addForm(context),
-    h('label', { class: 'check' },
-      h('input', {
-        type: 'checkbox', checked: mineOnly, 'data-focus': 'mine-only',
-        onchange: (event) => { mineOnly = event.currentTarget.checked; repaint() },
-      }),
-      h('span', null, '내 것만 보기')),
-    h('div', { class: 'board' }, STATUSES.map(({ key, label }) =>
-      h('section', { class: 'column', 'aria-label': label },
-        h('h2', null, `${label} `, h('span', null, String(groups[key].length))),
-        groups[key].length
-          ? groups[key].map((task) => card(task, context))
-          : h('p', { class: 'muted' }, '아직 없어요.')))))
+    filters(context),
+    h('div', { class: 'board' }, STATUSES.map((status) => column(status, groups[status.key], context))))
 }

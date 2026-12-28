@@ -21,6 +21,11 @@ export const revertFields = (form) => fieldsIn(form).forEach((node) => { node.va
 
 export const clearAllDrafts = () => drafts.clear()
 
+export const hasDraft = (root, prefix) => {
+  collectDrafts(root)
+  return [...drafts.keys()].some((key) => key.startsWith(prefix))
+}
+
 export const snapshot = (form) => new Map(fieldsIn(form).map((node) => [node.dataset.key, node.value]))
 
 // 저장된 값은 쓰던 내용에서 뺀다. 저장하는 사이 더 고친 칸은 그대로 둔다.

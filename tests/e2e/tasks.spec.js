@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { column, enter, go, task } from './helpers.js'
+import { column, enter, go, more, task } from './helpers.js'
 
 test.beforeEach(async ({ page }) => {
   await enter(page)
@@ -38,6 +38,7 @@ test('상태를 바꾸면 칸과 홈의 개수가 바뀐다', async ({ page }) =
 
 test('막힘과 이유가 홈에 나타난다', async ({ page }) => {
   await add(page, '자료 찾기')
+  await more(page, '자료 찾기')
   await task(page, '자료 찾기').getByLabel('막힘').check()
   await task(page, '자료 찾기').getByLabel('막힌 이유').fill('권한 없음')
   await task(page, '자료 찾기').getByRole('button', { name: '이유 저장' }).click()
@@ -46,18 +47,19 @@ test('막힘과 이유가 홈에 나타난다', async ({ page }) => {
   await expect(page.getByRole('region', { name: '막힌 일' }).getByRole('listitem').filter({ hasText: '자료 찾기' })).toContainText('권한 없음')
 })
 
-test('내 것만 보기', async ({ page }) => {
+test('내 것만 골라 본다', async ({ page }) => {
   await page.evaluate(async () => {
     const { members } = await window.__store.loadAll()
     await window.__store.insert('tasks', { title: 'B의 일', assignee_id: members.find((m) => m.name === '팀원B').id })
   })
   await expect(task(page, 'B의 일')).toBeVisible()
-  await page.getByLabel('내 것만 보기').check()
+  await page.getByLabel('누구 일').selectOption({ label: '나 (팀원A)' })
   await expect(task(page, 'B의 일')).toHaveCount(0)
 })
 
 test('내용을 고칠 수 있다', async ({ page }) => {
   await add(page, '자료 찾기')
+  await more(page, '자료 찾기')
   await task(page, '자료 찾기').getByRole('button', { name: '수정' }).click()
   await page.getByLabel('할 일 제목').fill('자료 정리')
   await page.getByRole('button', { name: '저장', exact: true }).click()
@@ -67,6 +69,7 @@ test('내용을 고칠 수 있다', async ({ page }) => {
 
 test('고치는 동안 다른 조원이 바꾼 값은 되돌리지 않는다', async ({ page }) => {
   await add(page, '자료 찾기')
+  await more(page, '자료 찾기')
   await task(page, '자료 찾기').getByRole('button', { name: '수정' }).click()
   await page.getByLabel('할 일 제목').fill('자료 정리')
   await page.evaluate(async () => {
@@ -79,6 +82,7 @@ test('고치는 동안 다른 조원이 바꾼 값은 되돌리지 않는다', a
 
 test('확인해야 삭제된다', async ({ page }) => {
   await add(page, '자료 찾기')
+  await more(page, '자료 찾기')
   page.once('dialog', (dialog) => dialog.dismiss())
   await task(page, '자료 찾기').getByRole('button', { name: '삭제' }).click()
   await expect(task(page, '자료 찾기')).toBeVisible()
@@ -119,6 +123,7 @@ test('저장에 실패하면 알리고 입력을 남긴다', async ({ page }) =>
 test('체크 저장에 실패하면 체크가 되돌아간다', async ({ page }) => {
   await add(page, '자료 찾기')
   await page.evaluate(() => window.__store.failNext('network'))
+  await more(page, '자료 찾기')
   await task(page, '자료 찾기').getByLabel('막힘').click()
   await expect(page.getByText('저장하지 못했어요. 인터넷 연결을 확인해 주세요.')).toBeVisible()
   await expect(task(page, '자료 찾기').getByLabel('막힘')).not.toBeChecked()
@@ -126,9 +131,54 @@ test('체크 저장에 실패하면 체크가 되돌아간다', async ({ page })
 
 test('수정을 취소하면 쓰던 내용을 버린다', async ({ page }) => {
   await add(page, '자료 찾기')
+  await more(page, '자료 찾기')
   await task(page, '자료 찾기').getByRole('button', { name: '수정' }).click()
   await page.getByLabel('할 일 제목').fill('버릴 제목')
   await page.getByRole('button', { name: '취소' }).click()
   await task(page, '자료 찾기').getByRole('button', { name: '수정' }).click()
   await expect(page.getByLabel('할 일 제목')).toHaveValue('자료 찾기')
+})
+
+test('조원과 분야로 골라 본다', async ({ page }) => {
+  await page.getByLabel('누구 일').selectOption({ label: '팀원B' })
+  await expect(page.getByRole('article')).toHaveCount(1)
+  await page.getByLabel('누구 일').selectOption({ label: '모두' })
+  await page.getByLabel('어떤 분야').selectOption('제안전략 수립')
+  await expect(page.getByRole('article')).toHaveCount(2)
+})
+
+test('고른 조건에 안 맞는 일을 추가하면 알려준다', async ({ page }) => {
+  await page.getByLabel('누구 일').selectOption({ label: '팀원B' })
+  await page.getByLabel('새 할 일').fill('내 일')
+  await page.getByLabel('새 할 일').press('Enter')
+  await expect(page.getByText('추가했어요. 지금 고른 조건에서는 보이지 않아요.')).toBeVisible()
+})
+
+test('막힌 이유는 카드를 펼치지 않아도 보인다', async ({ page }) => {
+  const card = task(page, '활용할 공공데이터 찾기')
+  await expect(card).toContainText('원하는 기간의 데이터가 없음')
+  await expect(card.getByRole('button', { name: '삭제' })).toHaveCount(0)
+})
+
+test('완료한 일은 최근 5개만 먼저 보여준다', async ({ page }) => {
+  await page.evaluate(async () => {
+    for (let i = 1; i <= 6; i += 1) {
+      await window.__store.insert('tasks', { title: `끝낸 일 ${i}`, status: 'done', completed_at: `2026-12-28T01:0${i}:00Z` })
+    }
+  })
+  const done = column(page, '완료')
+  await expect(done.getByRole('article')).toHaveCount(5)
+  await expect(done.getByRole('article').first()).toContainText('끝낸 일 6')
+  await done.getByRole('button', { name: '완료 7개 모두 보기' }).click()
+  await expect(done.getByRole('article')).toHaveCount(7)
+})
+
+test('휴대폰에서는 제목만 먼저 보인다', async ({ page, isMobile }) => {
+  test.skip(!isMobile)
+  await expect(page.locator('.quick').getByText('담당자', { exact: true })).toBeHidden()
+  await page.getByRole('button', { name: '담당자, 기한, 분야 정하기' }).click()
+  await expect(page.getByRole('combobox', { name: '담당자' })).toBeVisible()
+  await page.getByLabel('기한', { exact: true }).fill('2026-12-29')
+  await add(page, '자료 찾기')
+  await expect(task(page, '자료 찾기')).toContainText('내일까지')
 })

@@ -18,3 +18,4 @@ export const enter = async (page, name = '팀원A') => {
 export const go = (page, name) => page.getByRole('navigation').getByRole('link', { name, exact: true }).click()
 export const task = (page, title) => page.getByRole('article', { name: title, exact: true })
 export const column = (page, name) => page.getByRole('region', { name, exact: true })
+export const more = (page, title) => task(page, title).getByRole('button', { name: '더보기' }).click()

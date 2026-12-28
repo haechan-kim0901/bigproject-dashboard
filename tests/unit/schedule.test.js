@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { WEEKS, STAGES, DELIVERABLES, SCRUM_ENTRIES } from '../../js/lib/seed.js'
-import { currentWeek, deadlineLabel, dueText, todayInSeoul } from '../../js/lib/schedule.js'
+import { dueWord, currentWeek, deadlineLabel, dueText, todayInSeoul } from '../../js/lib/schedule.js'
 
 const at = (s) => new Date(`${s}+09:00`)
 
@@ -44,4 +44,9 @@ test('일정 원본', () => {
   assert.equal(STAGES.length, 4)
   assert.equal(SCRUM_ENTRIES.length, 37)
   assert.equal(new Set([...DELIVERABLES, ...SCRUM_ENTRIES].map((r) => r.id)).size, DELIVERABLES.length + 37)
+})
+
+test('기한은 가까우면 말로 알려준다', () => {
+  const word = (date) => dueWord(date, '2026-12-31')
+  assert.deepEqual(['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02'].map(word), ['12/30 지남', '오늘까지', '내일까지', '1/2까지'])
 })

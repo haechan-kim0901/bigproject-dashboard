@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { enter, go, task } from './helpers.js'
+import { enter, go, more, task } from './helpers.js'
 
 // 실제 저장소처럼 읽기와 쓰기가 늦거나 실패하게 만든다.
 const slow = (page, { load = 0, write = 0 }) => page.evaluate(([loadMs, writeMs]) => {
@@ -36,6 +36,7 @@ test('저장은 됐는데 다시 읽기에 실패해도 저장한 내용이 보�
   await page.getByLabel('새 할 일').fill('저장된 일')
   await page.getByLabel('새 할 일').press('Enter')
   await expect(task(page, '저장된 일')).toBeVisible()
+  await more(page, '저장된 일')
   await task(page, '저장된 일').getByLabel('막힘').check()
   await expect(task(page, '저장된 일').getByLabel('막힘')).toBeChecked()
   await expect(page.getByText('연결 끊김')).toBeVisible()
@@ -95,8 +96,10 @@ test('다른 할 일을 고치기 시작해도 쓰던 수정은 열린 채로 �
   await slow(page, { write: 400 })
   const first = task(page, '경쟁사 서비스 살펴보기')
   const second = task(page, '과제 후보 의견 모으기')
+  await more(page, '경쟁사 서비스 살펴보기')
   await first.getByRole('button', { name: '수정' }).click()
   await first.getByLabel('할 일 제목').fill('쓰던 제목')
+  await more(page, '과제 후보 의견 모으기')
   await second.getByRole('button', { name: '수정' }).click()
   await expect(first.getByLabel('할 일 제목')).toHaveValue('쓰던 제목')
   await first.getByRole('button', { name: '저장', exact: true }).click()

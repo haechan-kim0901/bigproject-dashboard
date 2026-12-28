@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { blockedTasks, filterMine, groupByStatus, statusPatch, validateTask } from '../../js/lib/tasks.js'
+import { blockedTasks, filterTasks, groupByStatus, memberSummary, openTasks, statusPatch, validateTask } from '../../js/lib/tasks.js'
 
 test('제목만 필수', () => {
   assert.equal(validateTask({ title: '  ' }).message, '할 일을 입력해 주세요.')
@@ -33,6 +33,36 @@ test('상태별로 묶고 기한이 빠른 순서로 놓는다', () => {
   assert.deepEqual(tasks.map((t) => t.id), [1, 2, 3, 4])
 })
 
-test('내 것만', () => {
-  assert.deepEqual(filterMine([{ id: 1, assignee_id: 'a' }, { id: 2, assignee_id: null }], 'a').map((t) => t.id), [1])
+test('담당자와 분야로 거른다', () => {
+  const tasks = [{ id: 1, assignee_id: 'a', field: '기타' }, { id: 2, assignee_id: null, field: null }, { id: 3, assignee_id: 'b', field: '기타' }]
+  const ids = (filter) => filterTasks(tasks, filter).map((t) => t.id)
+  assert.deepEqual(ids({}), [1, 2, 3])
+  assert.deepEqual(ids({ person: 'a' }), [1])
+  assert.deepEqual(ids({ person: 'none' }), [2])
+  assert.deepEqual(ids({ field: '기타' }), [1, 3])
+  assert.deepEqual(ids({ person: 'b', field: 'none' }), [])
+})
+
+test('완료한 일은 최근에 끝낸 순서로 놓는다', () => {
+  const tasks = [{ id: 1, status: 'done', completed_at: '2026-12-28T00:00:00Z' }, { id: 2, status: 'done', completed_at: '2026-12-29T00:00:00Z' }]
+  assert.deepEqual(groupByStatus(tasks).done.map((t) => t.id), [2, 1])
+})
+
+test('조원별 현황', () => {
+  const today = '2026-12-28'
+  const tasks = [
+    { id: 1, assignee_id: 'a', status: 'doing', due_date: null, created_at: '1' },
+    { id: 2, assignee_id: 'a', status: 'todo', due_date: '2026-12-27', created_at: '2', blocked: true },
+    { id: 3, assignee_id: 'a', status: 'todo', due_date: '2026-12-29', created_at: '3' },
+    { id: 4, assignee_id: 'a', status: 'todo', due_date: '2026-12-30', created_at: '4' },
+    { id: 5, assignee_id: 'a', status: 'done', due_date: '2026-12-27', created_at: '5' },
+  ]
+  const [a, b] = memberSummary([{ id: 'a' }, { id: 'b' }], tasks, today)
+  assert.deepEqual([a.todo, a.doing, a.blocked, a.late], [3, 1, 1, 1])
+  assert.deepEqual(a.now.map((t) => t.id), [2, 3, 1]) // 진행 중이거나 내일까지인 일
+  assert.deepEqual([b.todo, b.doing, b.now.length], [0, 0, 0])
+  assert.equal(memberSummary([{ id: 'a' }], tasks, today).length, 1)
+  const unassigned = memberSummary([], [{ id: 6, assignee_id: null, status: 'todo' }], today)
+  assert.deepEqual([unassigned[0].member, unassigned[0].todo], [null, 1])
+  assert.deepEqual(openTasks(tasks).map((t) => t.id), [2, 3, 4, 1])
 })

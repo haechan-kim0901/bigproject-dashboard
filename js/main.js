@@ -2,19 +2,21 @@ import { SUPABASE } from './config.js'
 import { connectSupabase } from './connect.js'
 import { createDemoStore } from './demo.js'
 import { h, toast } from './lib/dom.js'
-import { clearAllDrafts, clearFields, refillFields, settle, snapshot } from './lib/drafts.js'
+import { clearAllDrafts, clearFields, hasDraft, refillFields, settle, snapshot } from './lib/drafts.js'
 import { createLoader } from './lib/loader.js'
 import { createPainter } from './lib/painter.js'
 import { applyRow, dropRow, inOrder } from './lib/state.js'
 import { render as home } from './views/home.js'
 import { renderConnecting, renderNamePicker, renderNotConnected, renderSignIn } from './views/login.js'
 import { render as schedule } from './views/schedule.js'
+import { DRAFT_PREFIX as SCRUM_PREFIX, render as scrum } from './views/scrum.js'
 import { NAME_MAX, render as settings } from './views/settings.js'
 import { render as tasks } from './views/tasks.js'
 
 const VIEWS = {
   home: { label: '홈', render: home },
   tasks: { label: '할 일', render: tasks },
+  scrum: { label: '스크럼', render: scrum },
   schedule: { label: '일정', render: schedule },
   settings: { label: '설정', render: settings },
 }
@@ -236,6 +238,8 @@ const start = async () => {
   window.addEventListener('hashchange', () => { painter.paintNow(); window.scrollTo(0, 0) })
   window.addEventListener('offline', () => setHealth({ load: false }))
   window.addEventListener('online', () => (loader ? loader.refresh() : setHealth({ load: true })))
+  // 스크럼은 글이 길어서 저장하지 않고 닫으면 아깝다.
+  window.addEventListener('beforeunload', (event) => { if (hasDraft(root, SCRUM_PREFIX)) event.preventDefault() })
   setInterval(() => { if (state.data) painter.request() }, CLOCK_MS)
   setInterval(() => { if (!health.live) loader?.refresh() }, POLL_MS)
   // 로그인 갱신이 늦어지면 빈 화면 대신 상황을 알린다.

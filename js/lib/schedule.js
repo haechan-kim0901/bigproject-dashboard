@@ -31,4 +31,11 @@ export const deadlineLabel = (week, now) => {
   return days < 0 || timePassed ? '마감 지남' : 'D-DAY'
 }
 
+export const dueWord = (date, today) => {
+  const days = daysUntil(date, today)
+  if (days < 0) return `${shortDate(date)} 지남`
+  if (days === 0) return '오늘까지'
+  return days === 1 ? '내일까지' : `${shortDate(date)}까지`
+}
+
 export const dueText = (week) => [shortDate(week.due_date), shortTime(week.due_time)].filter(Boolean).join(' ')
