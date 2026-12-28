@@ -1,6 +1,7 @@
 import { h } from '../lib/dom.js'
 import { currentWeek, deadlineLabel, dueText, dueWord, todayInSeoul } from '../lib/schedule.js'
 import { blockedTasks, filterTasks, groupByStatus, isLate, memberSummary, openTasks, STATUSES, statusPatch } from '../lib/tasks.js'
+import { showTasks } from './tasks.js'
 import { deliverableList, memberName, NO_ASSIGNEE } from './shared.js'
 
 const MINE_SHOWN = 6
@@ -30,7 +31,7 @@ const myTasks = (today, context) => {
   const hidden = mine.length - MINE_SHOWN
   return [
     h('ul', { class: 'mine' }, mine.slice(0, MINE_SHOWN).map((task) => myItem(task, today, context))),
-    hidden > 0 && h('a', { href: '#tasks' }, `${hidden}개 더 보기`),
+    hidden > 0 && h('a', { href: '#tasks', onclick: () => showTasks({ person: context.me.id }) }, `${hidden}개 더 보기`),
   ]
 }
 
@@ -80,6 +81,6 @@ export const render = (root, context) => {
       h('div', { class: 'section-head' },
         h('h2', { id: 'h-people' }, '조원별 현황'),
         h('p', { class: 'counts' }, STATUSES.map(({ key, label: name }) =>
-          h('a', { href: '#tasks' }, `${name} `, h('b', null, String(groups[key].length)))))),
+          h('a', { href: '#tasks', onclick: () => showTasks() }, `${name} `, h('b', null, String(groups[key].length)))))),
       h('ul', { class: 'people' }, memberSummary(data.members, data.tasks, today).map((item) => person(item, today)))))
 }

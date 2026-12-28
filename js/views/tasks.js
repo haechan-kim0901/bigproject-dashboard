@@ -12,11 +12,26 @@ const FIELD_NAMES = [...FIELDS, ...FINAL_FIELDS].map((name) => [name, name])
 const FIELD_OPTIONS = [['', NO_FIELD], ...FIELD_NAMES]
 const DONE_SHOWN = 5
 
-let filter = { person: '', field: '' }
+const ALL = { person: '', field: '' }
+const HIDDEN_MESSAGE = '지금 고른 조건에서는 보이지 않아요.'
+
+let filter = ALL
 let allDone = false
 let optionsOpen = false // 휴대폰에서 새 할 일의 담당자, 기한, 분야를 펼쳤는지
 let openIds = new Set()
 let editingIds = new Set()
+
+export const showTasks = (wanted = {}) => { filter = { ...ALL, ...wanted } }
+
+export const reset = () => {
+  filter = ALL
+  allDone = false
+  optionsOpen = false
+  openIds = new Set()
+  editingIds = new Set()
+}
+
+const isHidden = (task) => !filterTasks([task], filter).length
 
 const startEditing = (id) => { editingIds = new Set([...editingIds, id]) }
 const stopEditing = (id) => { editingIds = new Set([...editingIds].filter((item) => item !== id)) }
@@ -31,10 +46,9 @@ const addForm = ({ data, me, repaint, save, store }) => {
     const form = event.currentTarget
     const result = validateTask(formValues(form))
     if (!result.ok) return toast(result.message, true)
-    const hidden = !filterTasks([result.value], filter).length
     return save(() => store.insert('tasks', result.value), {
       form, resetKeys: [TITLE_KEY, DATE_KEY],
-      message: hidden ? '추가했어요. 지금 고른 조건에서는 보이지 않아요.' : '',
+      message: isHidden(result.value) ? `추가했어요. ${HIDDEN_MESSAGE}` : '',
     })
   }
   return h('form', { class: optionsOpen ? 'quick' : 'quick short', onsubmit },
@@ -63,7 +77,7 @@ const editForm = (task, { data, save, store, repaint }) => {
       if (Object.keys(patch).length) await store.update('tasks', task.id, patch)
       stopEditing(task.id)
     }
-    return save(update, { form, message: '저장했어요.' })
+    return save(update, { form, message: isHidden({ ...task, ...patch }) ? `저장했어요. ${HIDDEN_MESSAGE}` : '저장했어요.' })
   }
   return h('form', { class: 'edit', onsubmit },
     field('할 일 제목', h('input', { name: 'title', 'data-key': `${prefix}title`, value: task.title })),
@@ -157,11 +171,14 @@ const filters = ({ data, me, repaint }) => {
 
 const column = ({ key, label }, tasks, context) => {
   const folded = key === 'done' && !allDone && tasks.length > DONE_SHOWN
+  // 펼치거나 고치던 카드는 접히는 자리로 밀려나도 남긴다.
+  const inUse = ({ id }) => openIds.has(id) || editingIds.has(id)
+  const shown = folded ? tasks.filter((task, index) => index < DONE_SHOWN || inUse(task)) : tasks
   return h('section', { class: 'column', 'aria-label': label },
     h('h2', null, `${label} `, h('span', null, String(tasks.length))),
     tasks.length
-      ? (folded ? tasks.slice(0, DONE_SHOWN) : tasks).map((task) => card(task, context))
-      : h('p', { class: 'muted' }, '아직 없어요.'),
+      ? shown.map((task) => card(task, context))
+      : h('p', { class: 'muted' }, filter.person || filter.field ? '조건에 맞는 일이 없어요.' : '아직 없어요.'),
     folded && h('button', { type: 'button', class: 'plain', onclick: () => { allDone = true; context.repaint() } }, `완료 ${tasks.length}개 모두 보기`))
 }
 

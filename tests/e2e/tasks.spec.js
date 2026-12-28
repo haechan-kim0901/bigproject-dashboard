@@ -182,3 +182,29 @@ test('휴대폰에서는 제목만 먼저 보인다', async ({ page, isMobile })
   await add(page, '자료 찾기')
   await expect(task(page, '자료 찾기')).toContainText('내일까지')
 })
+
+test('홈의 링크는 골라 둔 조건을 맞춰 준다', async ({ page }) => {
+  await page.evaluate(async () => {
+    const { members } = await window.__store.loadAll()
+    const mine = members.find((m) => m.name === '팀원A').id
+    for (let i = 1; i <= 7; i += 1) await window.__store.insert('tasks', { title: `내 일 ${i}`, assignee_id: mine })
+  })
+  await page.getByLabel('누구 일').selectOption({ label: '팀원B' })
+  await go(page, '홈')
+  await page.getByRole('link', { name: '2개 더 보기' }).click()
+  await expect(task(page, '내 일 7')).toBeVisible()
+  await expect(task(page, '조별 과제 정의서 초안 쓰기')).toHaveCount(0)
+  await go(page, '홈')
+  await page.getByRole('link', { name: /^진행 중/ }).click()
+  await expect(task(page, '조별 과제 정의서 초안 쓰기')).toBeVisible()
+})
+
+test('고친 일이 고른 조건에서 벗어나면 알려준다', async ({ page }) => {
+  await page.getByLabel('누구 일').selectOption({ label: '팀원B' })
+  await more(page, '조별 과제 정의서 초안 쓰기')
+  await page.getByRole('button', { name: '수정' }).click()
+  await page.getByRole('article').getByRole('combobox', { name: '담당자' }).selectOption({ label: '팀원A' })
+  await page.getByRole('button', { name: '저장', exact: true }).click()
+  await expect(page.getByText('저장했어요. 지금 고른 조건에서는 보이지 않아요.')).toBeVisible()
+  await expect(page.getByText('조건에 맞는 일이 없어요.').first()).toBeVisible()
+})

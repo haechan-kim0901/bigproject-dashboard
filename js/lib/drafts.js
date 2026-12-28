@@ -1,10 +1,23 @@
 // data-key가 있는 입력칸은 화면을 다시 그려도 쓰던 내용과 커서를 유지한다.
 const drafts = new Map()
+const suggested = new Map() // 직접 쓰지 않고 자동으로 채운 글
 
 const fieldsIn = (root) => [...root.querySelectorAll('[data-key]')]
 const findField = (root, key) => fieldsIn(root).find((node) => node.dataset.key === key)
 
 export const isDirty = (node) => node.value !== node.dataset.initial
+
+export const suggest = (node, text) => {
+  node.value = text
+  suggested.set(node.dataset.key, text)
+}
+
+// 자동으로 채운 글은 그사이 조원이 직접 쓴 글에 양보한다.
+const givesWay = (key, text, stored) => suggested.get(key) === text && Boolean(stored.trim())
+
+// 지금 저장하거나 복사할 글. stored는 저장소의 최신 글이다.
+export const currentText = (node, stored) =>
+  (!isDirty(node) || givesWay(node.dataset.key, node.value, stored) ? stored : node.value)
 
 export const collectDrafts = (root) => fieldsIn(root).forEach((node) => {
   if (isDirty(node)) drafts.set(node.dataset.key, node.value)
@@ -12,14 +25,20 @@ export const collectDrafts = (root) => fieldsIn(root).forEach((node) => {
 })
 
 export const restoreDrafts = (root) => fieldsIn(root).forEach((node) => {
+  const { key } = node.dataset
   node.dataset.initial = node.value
-  if (drafts.has(node.dataset.key)) node.value = drafts.get(node.dataset.key)
+  if (!drafts.has(key)) return
+  if (givesWay(key, drafts.get(key), node.value)) drafts.delete(key)
+  else node.value = drafts.get(key)
 })
 
 // 처음 값으로 되돌리면 다음에 화면을 그릴 때 쓰던 내용에서 빠진다.
 export const revertFields = (form) => fieldsIn(form).forEach((node) => { node.value = node.dataset.initial })
 
-export const clearAllDrafts = () => drafts.clear()
+export const clearAllDrafts = () => {
+  drafts.clear()
+  suggested.clear()
+}
 
 export const hasDraft = (root, prefix) => {
   collectDrafts(root)

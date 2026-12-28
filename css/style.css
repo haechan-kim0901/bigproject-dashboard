@@ -41,6 +41,7 @@ main > * { min-width: 0; }
 
 #toast { position: fixed; left: 50%; bottom: 1.25rem; translate: -50% 0; max-width: calc(100vw - 2rem); width: max-content; background: var(--ink); color: #fff; padding: .7rem 1.1rem; border-radius: 8px; visibility: hidden; z-index: 3; }
 #toast.show { visibility: visible; }
+body:has(.scrum-actions) #toast { bottom: 5rem; }
 #toast.error { background: var(--alert); }
 
 .gate { max-width: 420px; width: 100%; margin: 12vh auto 0; display: grid; gap: 1.25rem; }

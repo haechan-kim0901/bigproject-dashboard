@@ -9,9 +9,9 @@ import { applyRow, dropRow, inOrder } from './lib/state.js'
 import { render as home } from './views/home.js'
 import { renderConnecting, renderNamePicker, renderNotConnected, renderSignIn } from './views/login.js'
 import { render as schedule } from './views/schedule.js'
-import { DRAFT_PREFIX as SCRUM_PREFIX, render as scrum } from './views/scrum.js'
+import { DRAFT_PREFIX as SCRUM_PREFIX, leave as leaveScrum, render as scrum, reset as resetScrum } from './views/scrum.js'
 import { NAME_MAX, render as settings } from './views/settings.js'
-import { render as tasks } from './views/tasks.js'
+import { render as tasks, reset as resetTasks } from './views/tasks.js'
 
 const VIEWS = {
   home: { label: '홈', render: home },
@@ -53,6 +53,8 @@ const routeName = () => {
 }
 
 const setMember = (memberId) => {
+  resetTasks()
+  resetScrum()
   setState({ memberId })
   if (memberId) localStorage.setItem(MEMBER_KEY, memberId)
   else localStorage.removeItem(MEMBER_KEY)
@@ -77,7 +79,7 @@ const draw = () => {
   if (!data) return renderConnecting(root, { retry: () => loader.refresh() })
   if (!me) return renderNamePicker(root, { data, chooseMember: setMember, addMember })
   return VIEWS[routeName()].render(root, {
-    data, me, now: new Date(), store: trackedStore, save,
+    data, me, latest: () => state.data, now: new Date(), store: trackedStore, save,
     repaint: () => painter.request({ own: true }),
     changeMember: () => setMember(null),
     signOut,
@@ -120,7 +122,10 @@ const saveErrorText = (error) => {
 const save = async (action, { form = null, resetKeys = [], message = '' } = {}) => {
   const submitted = form ? snapshot(form) : new Map()
   const lock = resetKeys.length ? null : submitted.keys().next().value
-  if (lock && saving.has(lock)) return false
+  if (lock && saving.has(lock)) {
+    toast('저장하고 있어요. 잠시 뒤 다시 눌러 주세요.')
+    return false
+  }
   if (lock) saving.add(lock)
   const cleared = clearFields(root, submitted, resetKeys)
   try {
@@ -215,6 +220,7 @@ const signIn = async (code) => {
 }
 
 const signOut = async () => {
+  if (hasDraft(root, SCRUM_PREFIX) && !confirm('저장하지 않은 스크럼이 있어요. 버리고 나갈까요?')) return
   try {
     await store.signOut()
   } catch (error) {
@@ -225,6 +231,8 @@ const signOut = async () => {
   root.replaceChildren()
   clearAllDrafts()
   localStorage.removeItem(MEMBER_KEY)
+  resetTasks()
+  resetScrum()
   setState({ memberId: null })
   endSession('')
 }
@@ -235,7 +243,11 @@ const start = async () => {
     return
   }
   store = demo ? createDemoStore() : await connectSupabase(SUPABASE)
-  window.addEventListener('hashchange', () => { painter.paintNow(); window.scrollTo(0, 0) })
+  window.addEventListener('hashchange', () => {
+    if (routeName() !== 'scrum') leaveScrum()
+    painter.paintNow()
+    window.scrollTo(0, 0)
+  })
   window.addEventListener('offline', () => setHealth({ load: false }))
   window.addEventListener('online', () => (loader ? loader.refresh() : setHealth({ load: true })))
   // 스크럼은 글이 길어서 저장하지 않고 닫으면 아깝다.

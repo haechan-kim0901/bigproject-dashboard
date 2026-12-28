@@ -1,5 +1,5 @@
 import { field, h, toast } from '../lib/dom.js'
-import { changedNames, formValues } from '../lib/drafts.js'
+import { currentText, settle, suggest } from '../lib/drafts.js'
 import { currentWeek, dueText, todayInSeoul } from '../lib/schedule.js'
 import { CELL_MAX, columnsOf, draftEntry, leftOut, scrumRows, scrumTable } from '../lib/scrum.js'
 import { FIELDS, FINAL_FIELDS } from '../lib/seed.js'
@@ -8,30 +8,34 @@ export const DRAFT_PREFIX = 'scrum-'
 const SEPARATOR = ':'
 const FIELD_ORDER = [...FIELDS, ...FINAL_FIELDS]
 
-// null이면 아직 고르지 않은 것이므로 이번 주차를 보여준다.
-let pickedWeek = null
+let pickedWeek = null // 직접 고른 주차
+let shownWeek = null // 쓰는 도중 날짜가 지나도 주차가 바뀌지 않게 붙잡아 둔다
+
+export const leave = () => { shownWeek = null }
+export const reset = () => { pickedWeek = null; shownWeek = null }
 
 const nameOf = (entry, key) => `${entry.id}${SEPARATOR}${key}`
+const draftKey = (id, key) => `${DRAFT_PREFIX}${id}-${key}`
 
-// 저장 전이라도 화면에 적힌 글을 기준으로 한다.
-const onScreen = (form, entries, columns) => {
-  const values = formValues(form)
-  return entries.map((entry) => ({
-    ...entry, ...Object.fromEntries(columns.map(({ key }) => [key, values[nameOf(entry, key)]])),
+// 화면이 아직 다시 그려지지 않았을 수 있어서, 손대지 않은 칸은 최신 내용을 쓴다.
+const onScreen = (form, entries, columns) => entries.map((entry) => ({
+  ...entry,
+  ...Object.fromEntries(columns.map(({ key }) => [key, currentText(form.elements[nameOf(entry, key)], entry[key])])),
+}))
+
+const changesOf = (entries, written, columns) => entries
+  .map((entry, index) => ({
+    id: entry.id,
+    patch: Object.fromEntries(columns.map(({ key }) => [key, written[index][key]]).filter(([key, text]) => text !== entry[key])),
   }))
-}
+  .filter(({ patch }) => Object.keys(patch).length)
 
-const changesByEntry = (form) => {
-  const values = formValues(form)
-  return changedNames(form).reduce((all, name) => {
-    const [id, key] = name.split(SEPARATOR)
-    return { ...all, [id]: { ...all[id], [key]: values[name] } }
-  }, {})
-}
-
-// 하나가 실패해도 나머지 저장이 끝난 뒤에 알린다.
-const saveChanges = async (store, changes) => {
-  const results = await Promise.allSettled(Object.entries(changes).map(([id, patch]) => store.update('scrum_entries', id, patch)))
+// 하나가 실패해도 나머지 저장이 끝난 뒤에 알린다. 저장된 칸은 쓰던 글에서 바로 뺀다.
+const saveChanges = async (root, store, changes) => {
+  const results = await Promise.allSettled(changes.map(async ({ id, patch }) => {
+    await store.update('scrum_entries', id, patch)
+    settle(root, new Map(Object.entries(patch).map(([key, text]) => [draftKey(id, key), text])))
+  }))
   const failed = results.find(({ status }) => status === 'rejected')
   if (failed) throw failed.reason
 }
@@ -64,7 +68,7 @@ const copyTable = async (entries, weekNo) => {
 const fillFromTasks = (form, { entries, tasks, week, prevWeek, columns }) => {
   const drafts = onScreen(form, entries, columns)
     .flatMap((entry) => Object.entries(draftEntry({ entry, tasks, week, prevWeek })).map(([key, text]) => [nameOf(entry, key), text]))
-  drafts.forEach(([name, text]) => { form.elements[name].value = text })
+  drafts.forEach(([name, text]) => suggest(form.elements[name], text))
   const skipped = leftOut({ entries, tasks, week, prevWeek }).length
   toast([
     drafts.length ? '빈칸을 채웠어요. 확인하고 저장해 주세요.' : '새로 채울 내용이 없어요.',
@@ -82,34 +86,36 @@ const weekPicker = (weeks, week, current, repaint) => h('div', { class: 'week-pi
 const entryRow = (entry, columns) => h('fieldset', { class: 'scrum-row' },
   h('legend', null, entry.field),
   columns.map(({ key, label }) => field(label, h('textarea', {
-    name: nameOf(entry, key), 'data-key': `${DRAFT_PREFIX}${entry.id}-${key}`, maxlength: CELL_MAX, value: entry[key],
+    name: nameOf(entry, key), 'data-key': draftKey(entry.id, key), maxlength: CELL_MAX, value: entry[key],
   }))))
 
-export const render = (root, { data, now, repaint, save, store }) => {
+export const render = (root, { data, latest, now, repaint, save, store }) => {
   const current = currentWeek(data.weeks, todayInSeoul(now))
-  const week = data.weeks.find(({ no }) => no === pickedWeek) ?? current
+  shownWeek = pickedWeek ?? shownWeek ?? current.no
+  const week = data.weeks.find(({ no }) => no === shownWeek)
   const prevWeek = data.weeks.find(({ no }) => no === week.no - 1) ?? null
   const columns = columnsOf(week.no)
-  const entries = data.scrum_entries
+  const entriesIn = (source) => source.scrum_entries
     .filter((entry) => entry.week_no === week.no)
     .sort((a, b) => FIELD_ORDER.indexOf(a.field) - FIELD_ORDER.indexOf(b.field))
 
   const onsubmit = (event) => {
     event.preventDefault()
     const target = event.currentTarget
-    const changes = changesByEntry(target)
-    const cells = Object.values(changes).flatMap(Object.values)
+    const entries = entriesIn(latest())
+    const changes = changesOf(entries, onScreen(target, entries, columns), columns)
+    const cells = changes.flatMap(({ patch }) => Object.values(patch))
     if (!cells.length) return toast('바뀐 내용이 없어요.')
     if (cells.some((text) => text.length > CELL_MAX)) return toast(`한 칸에는 ${CELL_MAX}자까지 쓸 수 있어요.`, true)
-    return save(() => saveChanges(store, changes), { form: target, message: '저장했어요.' })
+    return save(() => saveChanges(root, store, changes), { form: target, message: '저장했어요.' })
   }
 
   const form = h('form', { class: 'scrum', onsubmit },
-    entries.map((entry) => entryRow(entry, columns)),
+    entriesIn(data).map((entry) => entryRow(entry, columns)),
     h('div', { class: 'actions scrum-actions' },
-      h('button', { class: 'primary' }, '저장'),
-      h('button', { type: 'button', onclick: () => fillFromTasks(form, { entries, tasks: data.tasks, week, prevWeek, columns }) }, '할 일에서 불러오기'),
-      h('button', { type: 'button', onclick: () => copyTable(onScreen(form, entries, columns), week.no) }, '표 복사')))
+      h('button', { class: 'primary', 'data-focus': 'scrum-save' }, '저장'),
+      h('button', { type: 'button', 'data-focus': 'scrum-fill', onclick: () => fillFromTasks(form, { entries: entriesIn(latest()), tasks: latest().tasks, week, prevWeek, columns }) }, '할 일에서 불러오기'),
+      h('button', { type: 'button', 'data-focus': 'scrum-copy', onclick: () => copyTable(onScreen(form, entriesIn(latest()), columns), week.no) }, '표 복사')))
 
   root.replaceChildren(
     h('div', { class: 'page-head' },

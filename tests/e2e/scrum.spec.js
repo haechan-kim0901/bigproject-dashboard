@@ -109,3 +109,87 @@ test('저장하지 않은 글이 있으면 창을 닫기 전에 묻는다', asyn
   await saveAll(page)
   expect(await blocked()).toBe(false)
 })
+
+test('알림이 저장 버튼을 가리지 않는다', async ({ page }) => {
+  await page.getByRole('button', { name: '할 일에서 불러오기' }).click()
+  await expect(page.locator('#toast')).toHaveClass('show')
+  const toast = await page.locator('#toast').boundingBox()
+  const button = await page.getByRole('button', { name: '저장', exact: true }).boundingBox()
+  expect(toast.y + toast.height).toBeLessThanOrEqual(button.y)
+})
+
+const writeAs = (page, field, patch) => page.evaluate(async ([name, values]) => {
+  const { scrum_entries } = await window.__store.loadAll()
+  await window.__store.update('scrum_entries', scrum_entries.find((i) => i.week_no === 1 && i.field === name).id, values)
+}, [field, patch])
+
+test('불러온 초안은 그사이 조원이 쓴 글을 덮어쓰지 않는다', async ({ page }) => {
+  await page.getByRole('button', { name: '할 일에서 불러오기' }).click()
+  await cell(page, '기타', '차주 계획').pressSequentially('내 글')
+  await writeAs(page, FIELD, { issue_text: '조원이 쓴 이슈' })
+  await page.waitForTimeout(300)
+  await saveAll(page)
+  expect((await saved(page, FIELD)).issue_text).toBe('조원이 쓴 이슈')
+  expect((await saved(page, '기타')).next_text).toBe('내 글')
+  await expect(cell(page, FIELD, '이슈사항')).toHaveValue('조원이 쓴 이슈')
+})
+
+test('일부만 저장되면 저장된 칸은 다시 덮어쓰지 않는다', async ({ page }) => {
+  await cell(page, FIELD, '이번 주 한 일').fill('저장될 글')
+  await cell(page, '기타', '차주 계획').fill('실패할 글')
+  await page.evaluate(() => {
+    const { update } = window.__store
+    let calls = 0
+    window.__store.update = async (...args) => {
+      calls += 1
+      const fail = calls === 2
+      await new Promise((resolve) => { setTimeout(resolve, 400) })
+      if (fail) throw Object.assign(new Error('network'), { name: 'StoreError', kind: 'network' })
+      return update(...args)
+    }
+  })
+  await page.getByRole('button', { name: '저장', exact: true }).click()
+  await go(page, '홈')
+  await expect(page.getByText('저장하지 못했어요.', { exact: false })).toBeVisible()
+  await writeAs(page, FIELD, { done_text: '조원이 고침' })
+  await go(page, '스크럼')
+  await expect(cell(page, FIELD, '이번 주 한 일')).toHaveValue('조원이 고침')
+  await expect(cell(page, '기타', '차주 계획')).toHaveValue('실패할 글')
+})
+
+test('저장하는 중에 다시 누르면 알려준다', async ({ page }) => {
+  await page.evaluate(() => {
+    const { update } = window.__store
+    window.__store.update = async (...args) => {
+      await new Promise((resolve) => { setTimeout(resolve, 1500) })
+      return update(...args)
+    }
+  })
+  await cell(page, FIELD, '이번 주 한 일').fill('첫 글')
+  const button = page.getByRole('button', { name: '저장', exact: true })
+  await button.click()
+  await cell(page, '기타', '차주 계획').fill('이어 쓴 글')
+  await button.click()
+  await expect(page.getByText('저장하고 있어요. 잠시 뒤 다시 눌러 주세요.')).toBeVisible()
+})
+
+test('쓰는 도중에 주차가 저절로 바뀌지 않는다', async ({ page }) => {
+  await cell(page, FIELD, '이번 주 한 일').fill('쓰던 글')
+  await page.clock.setFixedTime('2027-01-02T09:00:00+09:00')
+  await page.getByRole('button', { name: '저장', exact: true }).click()
+  await expect(page.getByText('저장했어요.')).toBeVisible()
+  await page.waitForTimeout(300)
+  await expect(page.getByRole('button', { name: '1주차' })).toHaveAttribute('aria-pressed', 'true')
+  await go(page, '홈')
+  await go(page, '스크럼')
+  await expect(page.getByRole('button', { name: '2주차' })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('저장하지 않은 글이 있으면 나가기 전에 묻는다', async ({ page }) => {
+  await cell(page, FIELD, '이번 주 한 일').fill('쓰던 글')
+  await go(page, '설정')
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await page.getByRole('button', { name: '이 기기에서 나가기' }).click()
+  await go(page, '스크럼')
+  await expect(cell(page, FIELD, '이번 주 한 일')).toHaveValue('쓰던 글')
+})
