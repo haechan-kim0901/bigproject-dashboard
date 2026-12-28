@@ -1,4 +1,5 @@
 import { SUPABASE } from './config.js'
+import { connectSupabase } from './connect.js'
 import { createDemoStore } from './demo.js'
 import { h, toast } from './lib/dom.js'
 import { clearAllDrafts, clearFields, refillFields, settle, snapshot } from './lib/drafts.js'
@@ -194,6 +195,7 @@ const signIn = async (code) => {
     await store.signIn(code)
   } catch (error) {
     if (error.kind === 'code') return '팀 코드가 맞지 않아요.'
+    if (error.kind === 'limit') return '여러 번 시도해서 잠시 막혔어요. 몇 분 뒤 다시 시도해 주세요.'
     console.error(error)
     return '연결하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.'
   }
@@ -221,7 +223,7 @@ const start = async () => {
     renderNotConnected(root)
     return
   }
-  store = createDemoStore()
+  store = demo ? createDemoStore() : await connectSupabase(SUPABASE)
   window.addEventListener('hashchange', () => { painter.paintNow(); window.scrollTo(0, 0) })
   window.addEventListener('offline', () => showOffline(true))
   window.addEventListener('online', () => loader?.refresh())
