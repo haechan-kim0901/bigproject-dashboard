@@ -123,3 +123,12 @@ test('체크 저장에 실패하면 체크가 되돌아간다', async ({ page })
   await expect(page.getByText('저장하지 못했어요. 인터넷 연결을 확인해 주세요.')).toBeVisible()
   await expect(task(page, '자료 찾기').getByLabel('막힘')).not.toBeChecked()
 })
+
+test('수정을 취소하면 쓰던 내용을 버린다', async ({ page }) => {
+  await add(page, '자료 찾기')
+  await task(page, '자료 찾기').getByRole('button', { name: '수정' }).click()
+  await page.getByLabel('할 일 제목').fill('버릴 제목')
+  await page.getByRole('button', { name: '취소' }).click()
+  await task(page, '자료 찾기').getByRole('button', { name: '수정' }).click()
+  await expect(page.getByLabel('할 일 제목')).toHaveValue('자료 찾기')
+})

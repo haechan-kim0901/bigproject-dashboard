@@ -1,5 +1,5 @@
 import { field, h, select, toast } from '../lib/dom.js'
-import { changedNames, discardDrafts, formValues, pick } from '../lib/drafts.js'
+import { changedNames, formValues, pick, revertFields } from '../lib/drafts.js'
 import { shortDate, todayInSeoul } from '../lib/schedule.js'
 import { FIELDS, FINAL_FIELDS } from '../lib/seed.js'
 import { filterMine, groupByStatus, STATUSES, statusPatch, validateTask } from '../lib/tasks.js'
@@ -30,7 +30,11 @@ const addForm = ({ data, me, save, store }) => {
 
 const editForm = (task, { data, save, store, repaint }) => {
   const prefix = `edit-${task.id}-`
-  const close = () => { editingId = null; discardDrafts(prefix) }
+  const cancel = (event) => {
+    revertFields(event.currentTarget.form)
+    editingId = null
+    repaint()
+  }
   const onsubmit = async (event) => {
     event.preventDefault()
     const form = event.currentTarget
@@ -50,7 +54,7 @@ const editForm = (task, { data, save, store, repaint }) => {
     field('분야', select({ name: 'field', 'data-key': `${prefix}field`, value: task.field ?? '' }, FIELD_OPTIONS)),
     h('div', { class: 'actions' },
       h('button', { class: 'primary' }, '저장'),
-      h('button', { type: 'button', class: 'plain', onclick: () => { close(); repaint({ discard: prefix }) } }, '취소')))
+      h('button', { type: 'button', class: 'plain', onclick: cancel }, '취소')))
 }
 
 const reasonForm = (task, { save, store }) => {

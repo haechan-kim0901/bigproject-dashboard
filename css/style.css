@@ -29,7 +29,7 @@ input[type=checkbox] { min-height: 0; width: 1.2rem; height: 1.2rem; margin: 0; 
 .check { display: flex; align-items: center; gap: .6rem; min-height: 40px; cursor: pointer; }
 .form-error { color: var(--alert); min-height: 1.5em; }
 
-#top { background: var(--surface); border-bottom: 1px solid var(--line); padding: .5rem max(1rem, calc((100vw - 1120px) / 2)); display: flex; justify-content: space-between; align-items: center; gap: .25rem 1.5rem; flex-wrap: wrap; position: sticky; top: 0; z-index: 2; }
+#top { background: var(--surface); border-bottom: 1px solid var(--line); padding: .5rem max(1rem, calc((100% - 1120px) / 2 + 1rem)); display: flex; justify-content: space-between; align-items: center; gap: .25rem 1.5rem; flex-wrap: wrap; position: sticky; top: 0; z-index: 2; }
 .who { display: flex; gap: .6rem; align-items: baseline; }
 .who span { color: var(--muted); font-size: .9rem; }
 nav { display: flex; gap: .25rem; }
