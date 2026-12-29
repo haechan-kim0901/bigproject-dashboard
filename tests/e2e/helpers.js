@@ -15,7 +15,13 @@ export const enter = async (page, name = '팀원A') => {
   await expect(page.getByRole('navigation')).toBeVisible()
 }
 
-export const go = (page, name) => page.getByRole('navigation').getByRole('link', { name, exact: true }).click()
+// 휴대폰에서는 일부 메뉴가 '더보기' 안에 있다.
+export const go = async (page, name) => {
+  const nav = page.getByRole('navigation')
+  const link = nav.getByRole('link', { name, exact: true })
+  if (!await link.isVisible()) await nav.getByRole('button', { name: '더보기' }).click()
+  await link.click()
+}
 export const task = (page, title) => page.getByRole('article', { name: title, exact: true })
 export const column = (page, name) => page.getByRole('region', { name, exact: true })
 export const more = (page, title) => task(page, title).getByRole('button', { name: '더보기' }).click()

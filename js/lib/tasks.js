@@ -27,10 +27,48 @@ export const isLate = (task, today) => task.status !== 'done' && Boolean(task.du
 
 export const blockedTasks = (tasks) => tasks.filter((task) => task.blocked && task.status !== 'done')
 
+// 급한 까닭. 여러 가지면 앞의 것을 보여준다.
+export const URGENT = [
+  { kind: 'blocked', label: '막힘', test: (task) => task.blocked },
+  { kind: 'late', label: '기한 지남', test: isLate },
+  { kind: 'today', label: '오늘까지', test: (task, today) => task.due_date === today },
+]
+const urgentRank = (task, today) => (task.status === 'done' ? -1 : URGENT.findIndex(({ test }) => test(task, today)))
+
+export const urgentTasks = (tasks, today) => openTasks(tasks)
+  .map((task) => ({ task, rank: urgentRank(task, today) }))
+  .filter(({ rank }) => rank >= 0)
+  .sort((a, b) => a.rank - b.rank)
+  .map(({ task, rank }) => ({ task, kind: URGENT[rank].kind, label: URGENT[rank].label }))
+
+export const STATES = [
+  { key: 'urgent', label: '급한 일', test: (task, today) => urgentRank(task, today) >= 0 },
+  { key: 'blocked', label: '막힌 일', test: (task) => Boolean(blockedTasks([task]).length) },
+  { key: 'late', label: '기한 지난 일', test: isLate },
+]
+const inState = (task, state, today) => !state || STATES.find(({ key }) => key === state).test(task, today)
+
 const matches = (value, wanted) => !wanted || (wanted === NONE ? !value : value === wanted)
 
-export const filterTasks = (tasks, { person, field }) =>
-  tasks.filter((task) => matches(task.assignee_id, person) && matches(task.field, field))
+export const filterTasks = (tasks, { person, field, state }, today) =>
+  tasks.filter((task) => matches(task.assignee_id, person) && matches(task.field, field) && inState(task, state, today))
+
+const SORT_VALUE = {
+  title: (task) => task.title,
+  person: (task, names) => names.get(task.assignee_id),
+  due: (task) => task.due_date,
+  field: (task) => task.field,
+  status: (task) => String(STATUSES.findIndex(({ key }) => key === task.status)),
+}
+
+// 끝난 일과 빈칸은 뒤집어 정렬해도 뒤에 둔다.
+export const sortTasks = (tasks, { key, desc }, members) => {
+  const names = new Map(members.map(({ id, name }) => [id, name]))
+  const valueOf = (task) => SORT_VALUE[key](task, names) ?? ''
+  const isDone = (task) => Number(task.status === 'done')
+  const byValue = (a, b) => Number(!a) - Number(!b) || a.localeCompare(b, 'ko') * (desc ? -1 : 1)
+  return [...tasks].sort((a, b) => isDone(a) - isDone(b) || byValue(valueOf(a), valueOf(b)) || byDueDate(a, b))
+}
 
 const isNow = (task, today) => task.status === 'doing' || (Boolean(task.due_date) && daysUntil(task.due_date, today) <= 1)
 

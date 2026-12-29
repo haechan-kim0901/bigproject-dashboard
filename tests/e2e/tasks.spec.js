@@ -44,7 +44,7 @@ test('막힘과 이유가 홈에 나타난다', async ({ page }) => {
   await task(page, '자료 찾기').getByRole('button', { name: '이유 저장' }).click()
   await expect(page.getByText('저장했어요.')).toBeVisible()
   await go(page, '홈')
-  await expect(page.getByRole('region', { name: '막힌 일' }).getByRole('listitem').filter({ hasText: '자료 찾기' })).toContainText('권한 없음')
+  await expect(page.getByRole('region', { name: '지금 챙길 일' }).getByRole('listitem').filter({ hasText: '자료 찾기' })).toContainText('권한 없음')
 })
 
 test('내 것만 골라 본다', async ({ page }) => {
@@ -191,7 +191,7 @@ test('홈의 링크는 골라 둔 조건을 맞춰 준다', async ({ page }) => 
   })
   await page.getByLabel('누구 일').selectOption({ label: '팀원B' })
   await go(page, '홈')
-  await page.getByRole('link', { name: '2개 더 보기' }).click()
+  await page.getByRole('link', { name: /^내 할 일 8/ }).click()
   await expect(task(page, '내 일 7')).toBeVisible()
   await expect(task(page, '조별 과제 정의서 초안 쓰기')).toHaveCount(0)
   await go(page, '홈')

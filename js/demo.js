@@ -21,6 +21,11 @@ const tasks = [
   sample(4, '경쟁사 서비스 살펴보기', { field: '제안전략 수립' }),
 ]
 
+const links = [
+  { id: id(201), title: '회의록 모음 (예시)', url: 'https://example.com/minutes', created_at: '2026-12-27T00:00:01Z' },
+  { id: id(202), title: '발표 자료 폴더 (예시)', url: 'https://example.com/slides', created_at: '2026-12-27T00:00:02Z' },
+]
+
 const session = {
   get: () => sessionStorage.getItem(SESSION_KEY) === '1',
   set: (on) => (on ? sessionStorage.setItem(SESSION_KEY, '1') : sessionStorage.removeItem(SESSION_KEY)),
@@ -30,7 +35,7 @@ export const createDemoStore = () => {
   const store = createMemoryStore({
     code: DEMO_CODE,
     session,
-    data: { settings: [{ id: 1, team_name: '예시 조' }], members, tasks },
+    data: { settings: [{ id: 1, team_name: '예시 조' }], members, tasks, links },
   })
   window.__store = store
   return store

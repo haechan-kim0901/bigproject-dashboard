@@ -6,22 +6,18 @@ import { clearAllDrafts, clearFields, hasDraft, refillFields, settle, snapshot }
 import { createLoader } from './lib/loader.js'
 import { createPainter } from './lib/painter.js'
 import { applyRow, dropRow, inOrder } from './lib/state.js'
+import { filterTasks, openTasks } from './lib/tasks.js'
 import { render as home } from './views/home.js'
+import { render as links, reset as resetLinks } from './views/links.js'
 import { renderConnecting, renderNamePicker, renderNotConnected, renderSignIn } from './views/login.js'
 import { render as schedule } from './views/schedule.js'
 import { DRAFT_PREFIX as SCRUM_PREFIX, leave as leaveScrum, render as scrum, reset as resetScrum } from './views/scrum.js'
 import { NAME_MAX, render as settings } from './views/settings.js'
+import { drawShell, hideShell, startShell } from './views/shell.js'
 import { render as tasks, reset as resetTasks } from './views/tasks.js'
 import { badge as timerBadge, render as timer, reset as resetTimer, startClock } from './views/timer.js'
 
-const VIEWS = {
-  home: { label: '홈', render: home },
-  tasks: { label: '할 일', render: tasks },
-  scrum: { label: '스크럼', render: scrum },
-  timer: { label: '타이머', render: timer },
-  schedule: { label: '일정', render: schedule },
-  settings: { label: '설정', render: settings },
-}
+const VIEWS = { home, tasks, scrum, timer, links, schedule, settings }
 
 const MEMBER_KEY = 'dashboard.memberId'
 const CLOCK_MS = 60_000
@@ -57,6 +53,7 @@ const routeName = () => {
 const setMember = (memberId) => {
   resetTasks()
   resetScrum()
+  resetLinks()
   setState({ memberId })
   if (memberId) localStorage.setItem(MEMBER_KEY, memberId)
   else localStorage.removeItem(MEMBER_KEY)
@@ -64,14 +61,14 @@ const setMember = (memberId) => {
 }
 
 const drawTop = (me) => {
-  top.hidden = !me
-  if (!me) return top.replaceChildren()
+  if (!me) return hideShell(top)
+  const { settings: { team_name: team }, tasks: allTasks } = state.data
   const route = routeName()
-  return top.replaceChildren(
-    h('div', { class: 'who' }, h('b', null, state.data.settings.team_name), h('span', null, me.name)),
-    (route !== 'timer' && timerBadge()) || '',
-    h('nav', { 'aria-label': '메뉴' }, Object.entries(VIEWS).map(([name, view]) =>
-      h('a', { href: `#${name}`, 'aria-current': name === route ? 'page' : null }, view.label))))
+  return drawShell(top, {
+    route, team, me: me.name,
+    mine: openTasks(filterTasks(allTasks, { person: me.id })).length,
+    badge: route === 'timer' ? null : timerBadge(),
+  })
 }
 
 const draw = () => {
@@ -81,7 +78,7 @@ const draw = () => {
   if (!signedIn) return renderSignIn(root, { demo, notice, signIn })
   if (!data) return renderConnecting(root, { retry: () => loader.refresh() })
   if (!me) return renderNamePicker(root, { data, chooseMember: setMember, addMember })
-  return VIEWS[routeName()].render(root, {
+  return VIEWS[routeName()](root, {
     data, me, latest: () => state.data, now: new Date(), store: trackedStore, save,
     repaint: () => painter.request({ own: true }),
     changeMember: () => setMember(null),
@@ -236,6 +233,7 @@ const signOut = async () => {
   localStorage.removeItem(MEMBER_KEY)
   resetTasks()
   resetScrum()
+  resetLinks()
   resetTimer()
   setState({ memberId: null })
   endSession('')
@@ -256,6 +254,7 @@ const start = async () => {
   window.addEventListener('online', () => (loader ? loader.refresh() : setHealth({ load: true })))
   // 스크럼은 글이 길어서 저장하지 않고 닫으면 아깝다.
   window.addEventListener('beforeunload', (event) => { if (hasDraft(root, SCRUM_PREFIX)) event.preventDefault() })
+  startShell(top)
   startClock(() => { if (state.data) painter.request() })
   setInterval(() => { if (state.data) painter.request() }, CLOCK_MS)
   setInterval(() => { if (!health.live) loader?.refresh() }, POLL_MS)

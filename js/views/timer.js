@@ -214,8 +214,8 @@ export const badge = () => {
   const { run } = timer
   if (!run || run.done) return null
   const { left, phase } = statusOf(run, Date.now())
-  return h('a', { href: '#timer', class: 'timer-badge' },
-    run.since === null ? '멈춤 ' : '타이머 ', h('b', { 'data-clock': true, 'data-phase': phase }, clockText(left)),
+  return h('a', { href: '#timer', class: 'timer-badge', 'data-focus': 'timer-badge' },
+    h('span', { class: 'label' }, run.since === null ? '멈춤 ' : '타이머 '), h('b', { 'data-clock': true, 'data-phase': phase }, clockText(left)),
     h('span', { class: 'late', 'data-sound-hint': true, hidden: true }, ' · 소리 꺼짐'),
     h('span', { class: 'sr-only' }, ' 타이머 보기'))
 }

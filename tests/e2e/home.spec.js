@@ -36,7 +36,7 @@ test('막힌 일을 보여주고 입력한 글자를 그대로 표시한다', as
     const b = members.find((m) => m.name === '팀원B')
     await window.__store.insert('tasks', { title: value, assignee_id: b.id, blocked: true, blocked_reason: '답변 대기' })
   }, title)
-  const item = page.getByRole('region', { name: '막힌 일' }).getByRole('listitem').filter({ hasText: title })
+  const item = page.getByRole('region', { name: '지금 챙길 일' }).getByRole('listitem').filter({ hasText: title })
   await expect(item).toContainText('답변 대기')
   await expect(item).toContainText('팀원B')
   await expect(page.locator('main img')).toHaveCount(0)
@@ -53,25 +53,32 @@ test('삭제된 조원은 이름을 다시 고른다', async ({ page }) => {
 
 test('가로로 넘치는 화면이 없다', async ({ page }) => {
   await enter(page)
-  for (const name of ['홈', '할 일', '스크럼', '타이머', '일정', '설정']) {
+  for (const name of ['홈', '할 일', '스크럼', '타이머', '자료 링크', '일정', '설정']) {
     await go(page, name)
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(overflow, name).toBeLessThanOrEqual(0)
   }
+  await go(page, '할 일')
+  await page.getByRole('button', { name: '표', exact: true }).click()
+  await expect(page.getByRole('table')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), '표').toBeLessThanOrEqual(0)
 })
 
-test('내 할 일을 급한 순서로 보여주고 홈에서 끝낸다', async ({ page }) => {
+test('조 전체의 급한 일을 모아 보여주고 내 일은 홈에서 끝낸다', async ({ page }) => {
   await enter(page)
   await page.evaluate(async () => {
     const { members } = await window.__store.loadAll()
     const mine = members.find((m) => m.name === '팀원A').id
     await window.__store.insert('tasks', { title: '늦은 일', assignee_id: mine, due_date: '2026-12-27' })
     await window.__store.insert('tasks', { title: '오늘 일', assignee_id: mine, due_date: '2026-12-28' })
+    await window.__store.insert('tasks', { title: '주인 없는 늦은 일', due_date: '2026-12-26' })
+    await window.__store.insert('tasks', { title: '급하지 않은 일', assignee_id: mine, due_date: '2026-12-29' })
   })
-  const items = page.getByRole('region', { name: '내 할 일' }).getByRole('listitem')
-  await expect(items).toHaveText([/늦은 일.*12\/27 지남/, /오늘 일.*오늘까지/, /활용할 공공데이터 찾기.*내일까지/])
+  const items = page.getByRole('region', { name: '지금 챙길 일' }).getByRole('listitem')
+  await expect(items).toHaveText([/막힘.*활용할 공공데이터 찾기.*원하는 기간/, /기한 지남.*주인 없는 늦은 일/, /기한 지남.*늦은 일.*12\/27 지남/, /오늘까지.*오늘 일/])
+  await expect(items.nth(1).getByRole('checkbox')).toHaveCount(0)
   await page.getByRole('checkbox', { name: /늦은 일/ }).click()
-  await expect(items).toHaveCount(2)
+  await expect(items).toHaveCount(3)
   await go(page, '할 일')
   await expect(column(page, '완료').getByRole('article', { name: '늦은 일' })).toBeVisible()
 })
@@ -84,4 +91,28 @@ test('조원별로 지금 하는 일을 보여준다', async ({ page }) => {
   await expect(b).toContainText('진행 중 1')
   await expect(people.getByRole('listitem', { name: '팀원A' })).toContainText('막힘 1')
   await expect(people.getByRole('listitem', { name: '담당자 없음' })).toContainText('예정 1')
+})
+
+test('숫자 타일을 누르면 그 일만 보여준다', async ({ page }) => {
+  await enter(page)
+  await page.evaluate(() => window.__store.insert('tasks', { title: '늦은 일', due_date: '2026-12-27' }))
+  const tile = (name) => page.getByRole('region', { name: '한눈에 보기' }).getByRole('link', { name })
+  await expect(tile(/^내 할 일 1/)).toBeVisible()
+  await expect(tile(/^산출물 0\/3/)).toBeVisible()
+  await tile(/^기한 지남 1/).click()
+  await expect(page.getByRole('article')).toHaveCount(1)
+  await expect(page.getByRole('article', { name: '늦은 일' })).toBeVisible()
+  await go(page, '홈')
+  await tile(/^막힌 일 1/).click()
+  await expect(page.getByLabel('어떤 일')).toHaveValue('blocked')
+  await expect(page.getByRole('article', { name: '활용할 공공데이터 찾기' })).toBeVisible()
+  await expect(page.getByRole('article')).toHaveCount(1)
+})
+
+test('급한 일이 많으면 나머지를 할 일에서 본다', async ({ page }) => {
+  await enter(page)
+  await page.evaluate(async () => { for (let i = 1; i <= 9; i += 1) await window.__store.insert('tasks', { title: `늦은 일 ${i}`, due_date: '2026-12-27' }) })
+  await expect(page.getByRole('region', { name: '지금 챙길 일' }).getByRole('listitem')).toHaveCount(8)
+  await page.getByRole('link', { name: '2개 더 보기' }).click()
+  await expect(page.getByRole('article')).toHaveCount(10)
 })

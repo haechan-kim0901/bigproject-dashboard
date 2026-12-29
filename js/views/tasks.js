@@ -1,46 +1,35 @@
 import { field, h, select, toast } from '../lib/dom.js'
-import { changedNames, formValues, pick, revertFields } from '../lib/drafts.js'
-import { dueWord, shortDate, todayInSeoul } from '../lib/schedule.js'
-import { FIELDS, FINAL_FIELDS } from '../lib/seed.js'
-import { filterTasks, groupByStatus, isLate, NONE, STATUSES, statusPatch, validateTask } from '../lib/tasks.js'
+import { formValues } from '../lib/drafts.js'
+import { todayInSeoul } from '../lib/schedule.js'
+import { filterTasks, groupByStatus, NONE, STATES, STATUSES, validateTask } from '../lib/tasks.js'
 import { memberName, memberOptions, NO_ASSIGNEE } from './shared.js'
+import {
+  allDoneButton, blockedText, details, dueLabel, editForm, FIELD_NAMES, FIELD_OPTIONS, HIDDEN_MESSAGE, isEditing, isOpen, moreButton,
+  NO_FIELD, recentDone, resetParts, statusSelect,
+} from './task-parts.js'
+import { keepTableScroll, taskTable } from './task-table.js'
 
 const TITLE_KEY = 'new-title'
 const DATE_KEY = 'new-date'
-const NO_FIELD = '분야 없음'
-const FIELD_NAMES = [...FIELDS, ...FINAL_FIELDS].map((name) => [name, name])
-const FIELD_OPTIONS = [['', NO_FIELD], ...FIELD_NAMES]
-const DONE_SHOWN = 5
+const LAYOUT_KEY = 'dashboard.taskLayout'
+const TABLE = 'table'
+const EMPTY_FILTERED = '조건에 맞는 일이 없어요.'
 
-const ALL = { person: '', field: '' }
-const HIDDEN_MESSAGE = '지금 고른 조건에서는 보이지 않아요.'
+const ALL = { person: '', field: '', state: '' }
 
 let filter = ALL
-let allDone = false
 let optionsOpen = false // 휴대폰에서 새 할 일의 담당자, 기한, 분야를 펼쳤는지
-let openIds = new Set()
-let editingIds = new Set()
+let layout = localStorage.getItem(LAYOUT_KEY) === TABLE ? TABLE : 'board'
 
 export const showTasks = (wanted = {}) => { filter = { ...ALL, ...wanted } }
 
 export const reset = () => {
   filter = ALL
-  allDone = false
   optionsOpen = false
-  openIds = new Set()
-  editingIds = new Set()
+  resetParts()
 }
 
-const isHidden = (task) => !filterTasks([task], filter).length
-
-const startEditing = (id) => { editingIds = new Set([...editingIds, id]) }
-const stopEditing = (id) => { editingIds = new Set([...editingIds].filter((item) => item !== id)) }
-
-const toggleOpen = (id) => {
-  openIds = openIds.has(id) ? new Set([...openIds].filter((item) => item !== id)) : new Set([...openIds, id])
-}
-
-const addForm = ({ data, me, repaint, save, store }) => {
+const addForm = ({ data, me, isHidden, repaint, save, store }) => {
   const onsubmit = async (event) => {
     event.preventDefault()
     const form = event.currentTarget
@@ -60,103 +49,25 @@ const addForm = ({ data, me, repaint, save, store }) => {
     !optionsOpen && h('button', { type: 'button', class: 'plain more-options', onclick: () => { optionsOpen = true; repaint() } }, '담당자, 기한, 분야 정하기'))
 }
 
-const editForm = (task, { data, save, store, repaint }) => {
-  const prefix = `edit-${task.id}-`
-  const cancel = (event) => {
-    revertFields(event.currentTarget.form)
-    stopEditing(task.id)
-    repaint()
-  }
-  const onsubmit = async (event) => {
-    event.preventDefault()
-    const form = event.currentTarget
-    const result = validateTask(formValues(form))
-    if (!result.ok) return toast(result.message, true)
-    const patch = pick(result.value, changedNames(form))
-    const update = async () => {
-      if (Object.keys(patch).length) await store.update('tasks', task.id, patch)
-      stopEditing(task.id)
-    }
-    return save(update, { form, message: isHidden({ ...task, ...patch }) ? `저장했어요. ${HIDDEN_MESSAGE}` : '저장했어요.' })
-  }
-  return h('form', { class: 'edit', onsubmit },
-    field('할 일 제목', h('input', { name: 'title', 'data-key': `${prefix}title`, value: task.title })),
-    field('담당자', select({ name: 'assignee_id', 'data-key': `${prefix}assignee`, value: task.assignee_id ?? '' }, memberOptions(data.members))),
-    field('기한', h('input', { name: 'due_date', type: 'date', 'data-key': `${prefix}date`, value: task.due_date ?? '' })),
-    field('분야', select({ name: 'field', 'data-key': `${prefix}field`, value: task.field ?? '' }, FIELD_OPTIONS)),
-    h('div', { class: 'actions' },
-      h('button', { class: 'primary' }, '저장'),
-      h('button', { type: 'button', class: 'plain', onclick: cancel }, '취소')))
-}
-
-const reasonForm = (task, { save, store }) => {
-  const onsubmit = (event) => {
-    event.preventDefault()
-    const form = event.currentTarget
-    const reason = formValues(form).blocked_reason.trim()
-    save(() => store.update('tasks', task.id, { blocked_reason: reason }), { form, message: '저장했어요.' })
-  }
-  return h('form', { class: 'reason', onsubmit },
-    field('막힌 이유', h('input', { name: 'blocked_reason', maxlength: 200, 'data-key': `reason-${task.id}`, value: task.blocked_reason })),
-    h('button', { 'aria-label': '이유 저장' }, '저장'))
-}
-
-const dueLabel = (task, today) => task.due_date && h('span', {
-  class: isLate(task, today) ? 'late' : null,
-}, task.status === 'done' ? `기한 ${shortDate(task.due_date)}` : dueWord(task.due_date, today))
-
 const meta = (task, { data, now }) => {
   const parts = [memberName(data.members, task.assignee_id), dueLabel(task, todayInSeoul(now)), task.field].filter(Boolean)
   return h('p', { class: 'muted' }, parts.flatMap((part, index) => (index ? [' · ', part] : [part])))
 }
 
-const blockedToggle = (task, { save, store }) => h('label', { class: 'check' },
-  h('input', {
-    type: 'checkbox', checked: task.blocked, 'data-focus': `blocked-${task.id}`,
-    onchange: (event) => {
-      const blocked = event.currentTarget.checked
-      save(() => store.update('tasks', task.id, { blocked }))
-    },
-  }),
-  h('span', null, '막힘'))
+const card = (task, context) => h('article', { class: task.blocked ? 'task is-blocked' : 'task', 'aria-label': task.title },
+  isEditing(task)
+    ? editForm(task, context)
+    : [h('h3', null, task.title), meta(task, context),
+      task.blocked && !isOpen(task) && h('p', { class: 'late' }, blockedText(task)),
+      h('div', { class: 'task-row' }, statusSelect(task, context), moreButton(task, context)),
+      isOpen(task) && details(task, context)])
 
-const controls = (task, { save, store, repaint }) => h('div', { class: 'task-row' },
-  select({
-    'aria-label': '상태', 'data-focus': `status-${task.id}`, value: task.status,
-    onchange: (event) => {
-      const status = event.currentTarget.value
-      save(() => store.update('tasks', task.id, statusPatch(status, new Date())))
-    },
-  }, STATUSES.map(({ key, label }) => [key, label])),
-  h('button', {
-    type: 'button', class: 'plain', 'data-focus': `more-${task.id}`, 'aria-expanded': String(openIds.has(task.id)),
-    onclick: () => { toggleOpen(task.id); repaint() },
-  }, openIds.has(task.id) ? '접기' : '더보기'))
-
-const actions = (task, { save, store, repaint }) => h('div', { class: 'actions' },
-  h('button', { type: 'button', class: 'plain', 'data-focus': `edit-${task.id}`, onclick: () => { startEditing(task.id); repaint() } }, '수정'),
-  h('button', {
-    type: 'button', class: 'plain',
-    onclick: () => {
-      if (!confirm(`'${task.title}' 할 일을 삭제할까요? 되돌릴 수 없어요.`)) return
-      save(() => store.remove('tasks', task.id))
-    },
-  }, '삭제'))
-
-const details = (task, context) => h('div', { class: 'task-more' },
-  blockedToggle(task, context),
-  task.blocked && reasonForm(task, context),
-  actions(task, context))
-
-const card = (task, context) => {
-  const editing = editingIds.has(task.id)
-  const open = openIds.has(task.id)
-  return h('article', { class: task.blocked ? 'task is-blocked' : 'task', 'aria-label': task.title },
-    editing
-      ? editForm(task, context)
-      : [h('h3', null, task.title), meta(task, context),
-        task.blocked && !open && h('p', { class: 'late' }, `막힘: ${task.blocked_reason || '이유를 아직 적지 않았어요.'}`),
-        controls(task, context), open && details(task, context)])
+const layoutPicker = ({ repaint }) => {
+  const choice = (name, label) => h('button', {
+    type: 'button', 'data-focus': `layout-${name}`, 'aria-pressed': String(layout === name),
+    onclick: () => { layout = name; localStorage.setItem(LAYOUT_KEY, name); repaint() },
+  }, label)
+  return h('div', { class: 'segmented', role: 'group', 'aria-label': '보기 방식' }, choice('board', '카드'), choice(TABLE, '표'))
 }
 
 const filters = ({ data, me, repaint }) => {
@@ -166,30 +77,41 @@ const filters = ({ data, me, repaint }) => {
     field('누구 일', select({ 'data-focus': 'filter-person', value: filter.person, onchange: pickFilter('person') },
       [['', '모두'], [me.id, `나 (${me.name})`], ...others, [NONE, NO_ASSIGNEE]])),
     field('어떤 분야', select({ 'data-focus': 'filter-field', value: filter.field, onchange: pickFilter('field') },
-      [['', '모두'], ...FIELD_NAMES, [NONE, NO_FIELD]])))
+      [['', '모두'], ...FIELD_NAMES, [NONE, NO_FIELD]])),
+    field('어떤 일', select({ 'data-focus': 'filter-state', value: filter.state, onchange: pickFilter('state') },
+      [['', '모두'], ...STATES.map(({ key, label }) => [key, label])])))
 }
 
-const column = ({ key, label }, tasks, context) => {
-  const folded = key === 'done' && !allDone && tasks.length > DONE_SHOWN
-  // 펼치거나 고치던 카드는 접히는 자리로 밀려나도 남긴다.
-  const inUse = ({ id }) => openIds.has(id) || editingIds.has(id)
-  const shown = folded ? tasks.filter((task, index) => index < DONE_SHOWN || inUse(task)) : tasks
-  return h('section', { class: 'column', 'aria-label': label },
-    h('h2', null, `${label} `, h('span', null, String(tasks.length))),
-    tasks.length
-      ? shown.map((task) => card(task, context))
-      : h('p', { class: 'muted' }, filter.person || filter.field ? '조건에 맞는 일이 없어요.' : '아직 없어요.'),
-    folded && h('button', { type: 'button', class: 'plain', onclick: () => { allDone = true; context.repaint() } }, `완료 ${tasks.length}개 모두 보기`))
+const isFiltered = () => Object.values(filter).some(Boolean)
+
+const column = ({ key, label }, tasks, context) => h('section', { class: 'column', 'aria-label': label },
+  h('h2', null, `${label} `, h('span', null, String(tasks.length))),
+  tasks.length
+    ? (key === 'done' ? recentDone(tasks) : tasks).map((task) => card(task, context))
+    : h('p', { class: 'muted' }, isFiltered() ? EMPTY_FILTERED : '아직 없어요.'),
+  key === 'done' && allDoneButton(tasks, context))
+
+const board = (tasks, context) => {
+  const groups = groupByStatus(tasks)
+  return h('div', { class: 'board' }, STATUSES.map((status) => column(status, groups[status.key], context)))
 }
 
-export const render = (root, context) => {
-  const { data } = context
+const list = (tasks, context) => {
+  if (layout !== TABLE) return board(tasks, context)
+  if (!tasks.length) return h('p', { class: 'muted' }, isFiltered() ? EMPTY_FILTERED : '아직 할 일이 없어요.')
+  return taskTable(tasks, context)
+}
+
+export const render = (root, base) => {
+  const { data, now } = base
   // 고른 조원이 삭제되면 모두 보여준다.
   if (filter.person && filter.person !== NONE && !data.members.some(({ id }) => id === filter.person)) filter = { ...filter, person: '' }
-  const groups = groupByStatus(filterTasks(data.tasks, filter))
+  const today = todayInSeoul(now)
+  const context = { ...base, isHidden: (task) => !filterTasks([task], filter, today).length }
   root.replaceChildren(
-    h('h1', null, '할 일'),
+    h('div', { class: 'page-head' }, h('h1', null, '할 일'), layoutPicker(context)),
     addForm(context),
     filters(context),
-    h('div', { class: 'board' }, STATUSES.map((status) => column(status, groups[status.key], context))))
+    list(filterTasks(data.tasks, filter, today), context))
+  keepTableScroll()
 }

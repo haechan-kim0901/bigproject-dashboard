@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { DELIVERABLES, SCRUM_ENTRIES, STAGES, WEEKS } from '../../js/lib/seed.js'
+import { go } from './helpers.js'
 
 // 실제 supabase-js를 쓰되 외부로는 아무것도 보내지 않는다.
 const ID = '11111111-1111-4111-8111-111111111111'
@@ -55,7 +56,7 @@ test('틀린 코드는 알려주고, 맞는 코드로 들어가 할 일을 저�
   await signIn(page, 'right')
   await page.getByRole('button', { name: '팀원A' }).click()
   await expect(page.getByText('12/31 17:00', { exact: true })).toBeVisible()
-  await page.getByRole('link', { name: '할 일' }).click()
+  await go(page, '할 일')
   await page.getByLabel('새 할 일').fill('실제 저장')
   await page.getByLabel('새 할 일').press('Enter')
   await expect(page.getByText('실제 저장')).toBeVisible()
@@ -70,7 +71,7 @@ test('나가기는 이 기기만 내보낸다', async ({ page }) => {
   await page.goto('/')
   await signIn(page, 'right')
   await page.getByRole('button', { name: '팀원A' }).click()
-  await page.getByRole('link', { name: '설정' }).click()
+  await go(page, '설정')
   await page.getByRole('button', { name: '나가기' }).click()
   await expect(page.getByLabel('팀 코드')).toBeVisible()
   expect(requests.find((r) => r.path.endsWith('/logout')).search).toBe('?scope=local')
@@ -81,7 +82,7 @@ test('접속이 끝난 뒤 저장하면 팀 코드를 다시 묻는다', async (
   await page.goto('/')
   await signIn(page, 'right')
   await page.getByRole('button', { name: '팀원A' }).click()
-  await page.getByRole('link', { name: '할 일' }).click()
+  await go(page, '할 일')
   server.ended = true
   await page.getByLabel('새 할 일').fill('늦은 저장')
   await page.getByLabel('새 할 일').press('Enter')
@@ -94,7 +95,7 @@ test('실시간 연결이 막히면 계속 알리고, 조원의 수정은 주기
   await page.goto('/')
   await signIn(page, 'right')
   await page.getByRole('button', { name: '팀원A' }).click()
-  await page.getByRole('link', { name: '할 일' }).click()
+  await go(page, '할 일')
   await page.clock.fastForward(11_000)
   await expect(page.getByText('연결 끊김')).toBeVisible()
   await page.getByLabel('새 할 일').fill('내 저장')

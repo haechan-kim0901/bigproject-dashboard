@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 
-const PORT = 4174
+const PORT = Number(process.env.E2E_PORT ?? 4174) // 묶음을 나눠 함께 돌릴 때 바꾼다.
 
 export default defineConfig({
   testDir: 'tests/e2e',

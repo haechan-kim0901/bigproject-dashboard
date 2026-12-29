@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { blockedTasks, filterTasks, groupByStatus, memberSummary, openTasks, statusPatch, validateTask } from '../../js/lib/tasks.js'
+import { blockedTasks, filterTasks, groupByStatus, memberSummary, openTasks, sortTasks, statusPatch, urgentTasks, validateTask } from '../../js/lib/tasks.js'
 
 test('제목만 필수', () => {
   assert.equal(validateTask({ title: '  ' }).message, '할 일을 입력해 주세요.')
@@ -65,4 +65,35 @@ test('조원별 현황', () => {
   const unassigned = memberSummary([], [{ id: 6, assignee_id: null, status: 'todo' }], today)
   assert.deepEqual([unassigned[0].member, unassigned[0].todo], [null, 1])
   assert.deepEqual(openTasks(tasks).map((t) => t.id), [2, 3, 4, 1])
+})
+
+test('급한 일은 막힘, 지남, 오늘 순서로 모은다', () => {
+  const today = '2026-12-28'
+  const tasks = [
+    { id: 1, status: 'todo', due_date: today, created_at: '1' },
+    { id: 2, status: 'todo', due_date: '2026-12-27', created_at: '2' },
+    { id: 3, status: 'doing', due_date: null, created_at: '3', blocked: true },
+    { id: 4, status: 'done', due_date: '2026-12-27', created_at: '4', blocked: true },
+    { id: 5, status: 'todo', due_date: '2026-12-29', created_at: '5' },
+  ]
+  assert.deepEqual(urgentTasks(tasks, today).map(({ task, kind }) => [task.id, kind]), [[3, 'blocked'], [2, 'late'], [1, 'today']])
+  const ids = (state) => filterTasks(tasks, { state }, today).map((t) => t.id)
+  assert.deepEqual([ids('urgent'), ids('blocked'), ids('late')], [[1, 2, 3], [3], [2]])
+})
+
+test('표는 고른 열로 정렬하고 빈칸과 끝난 일은 늘 뒤에 둔다', () => {
+  const members = [{ id: 'x', name: '나래' }, { id: 'y', name: '가람' }]
+  const tasks = [
+    { id: 1, title: '다', status: 'todo', assignee_id: 'x', due_date: null, field: '기타', created_at: '1' },
+    { id: 2, title: '가', status: 'doing', assignee_id: 'y', due_date: '2026-12-30', field: null, created_at: '2' },
+    { id: 3, title: '나', status: 'todo', assignee_id: null, due_date: '2026-12-29', field: '기타', created_at: '3' },
+    { id: 4, title: '0', status: 'done', assignee_id: 'y', due_date: '2026-12-01', field: '기타', created_at: '4' },
+  ]
+  const ids = (key, desc = false) => sortTasks(tasks, { key, desc }, members).map((t) => t.id)
+  assert.deepEqual(ids('due'), [3, 2, 1, 4])
+  assert.deepEqual(ids('due', true), [2, 3, 1, 4])
+  assert.deepEqual(ids('title'), [2, 3, 1, 4])
+  assert.deepEqual(ids('person'), [2, 1, 3, 4])
+  assert.deepEqual(ids('status', true), [2, 3, 1, 4])
+  assert.deepEqual(tasks.map((t) => t.id), [1, 2, 3, 4])
 })
