@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { enter, go } from './helpers.js'
+import { enter, go, openDemo } from './helpers.js'
 
 const nav = (page) => page.getByRole('navigation')
 const link = (page, name) => nav(page).getByRole('link', { name, exact: true })
@@ -92,4 +92,21 @@ test('다시 그려도 타이머 표시에 둔 커서가 남는다', async ({ pa
   await page.evaluate(() => window.__store.insert('tasks', { title: '다른 조원', due_date: '2026-12-27' }))
   await expect(page.getByRole('region', { name: '지금 챙길 일' }).getByText('다른 조원', { exact: true })).toBeVisible()
   await expect(badge).toBeFocused()
+})
+
+test('서비스 이름이 탭, 로그인 화면, 메뉴 위에 나온다', async ({ page }) => {
+  await openDemo(page)
+  await expect(page).toHaveTitle('빅프로젝트 타임라인')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('빅프로젝트 타임라인')
+  await enter(page)
+  const banner = page.getByRole('banner')
+  await expect(banner.getByText('빅프로젝트 타임라인', { exact: true })).toBeVisible()
+  await expect(banner.getByText('예시 조 · 팀원A', { exact: true })).toBeVisible()
+})
+
+test('조 이름이 길어도 화면이 옆으로 밀리지 않는다', async ({ page }) => {
+  await enter(page)
+  await page.evaluate(() => window.__store.update('settings', 1, { team_name: '가나다라마바사아자차카타파하가나다라마바사아자차카타파하가나' }))
+  await expect(page.getByRole('banner').getByText(/가나다라/)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })

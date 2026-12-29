@@ -1,3 +1,4 @@
+import { SERVICE_NAME } from '../lib/brand.js'
 import { field, h } from '../lib/dom.js'
 
 const codeForm = ({ notice, signIn }) => {
@@ -17,7 +18,7 @@ const codeForm = ({ notice, signIn }) => {
 
 export const renderSignIn = (root, context) => root.replaceChildren(
   h('section', { class: 'gate' },
-    h('h1', null, '빅프로젝트 진행 대시보드'),
+    h('h1', null, SERVICE_NAME),
     h('p', null, context.demo ? '예시 화면이에요. 팀 코드에 demo를 넣어 주세요.' : '조원에게 받은 팀 코드를 넣어 주세요.'),
     codeForm(context)))
 
@@ -44,6 +45,6 @@ export const renderConnecting = (root, { retry }) => root.replaceChildren(
 
 export const renderNotConnected = (root) => root.replaceChildren(
   h('section', { class: 'gate' },
-    h('h1', null, '빅프로젝트 진행 대시보드'),
+    h('h1', null, SERVICE_NAME),
     h('p', null, '아직 온라인 저장소가 연결되지 않았어요.'),
     h('a', { class: 'button primary', href: '?demo=1' }, '예시 화면 보기')))

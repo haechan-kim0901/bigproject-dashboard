@@ -1,3 +1,4 @@
+import { SERVICE_NAME } from '../lib/brand.js'
 import { h } from '../lib/dom.js'
 import { icon } from '../lib/icons.js'
 
@@ -57,7 +58,7 @@ export const drawShell = (top, { route, team, me, mine, badge }) => {
   top.hidden = false
   top.classList.toggle('slim', folded)
   top.replaceChildren(
-    h('div', { class: 'who' }, h('b', null, team), h('span', null, me)),
+    h('div', { class: 'who' }, h('b', null, SERVICE_NAME), h('span', { title: `${team} · ${me}` }, `${team} · ${me}`)),
     ...(badge ? [badge] : []),
     drawMenu(top, { route, mine }),
     foldButton(top))
