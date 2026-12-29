@@ -1,17 +1,19 @@
+import { donut, lineChart, percent } from '../lib/charts.js'
 import { h } from '../lib/dom.js'
+import { icon } from '../lib/icons.js'
 import { currentWeek, deadlineLabel, dueText, dueWord, shortDate, todayInSeoul } from '../lib/schedule.js'
-import { filterTasks, groupByStatus, isLate, memberSummary, openTasks, STATUSES, statusPatch, urgentTasks } from '../lib/tasks.js'
-import { showTasks } from './tasks.js'
+import { completedByDay, filterTasks, groupByStatus, isLate, memberSummary, openTasks, statusPatch, urgentTasks } from '../lib/tasks.js'
 import { deliverableList, memberName, NO_ASSIGNEE } from './shared.js'
+import { assignTo, showTasks } from './tasks.js'
 
 const URGENT_SHOWN = 8
-const NOW_SHOWN = 3
 
-const progress = (weeks, current) => h('ol', { class: 'progress' }, weeks.map((week) => h('li', {
-  class: week.submitted ? 'submitted' : null,
-  'aria-current': week.no === current.no ? 'step' : null,
-  'aria-label': `${week.no}주차 ${shortDate(week.due_date)} 마감, ${week.submitted ? '제출 완료' : '제출 전'}`,
-}, h('b', null, String(week.no)), h('small', null, shortDate(week.due_date)))))
+// 휴대폰에서는 급한 일을 먼저 둔다. 보이는 순서와 읽는 순서를 맞추려고 CSS가 아니라 여기서 바꾼다.
+export const PHONE = matchMedia('(max-width: 900px)')
+
+let onlyMine = false // 완료한 일 그래프에서 내 일만 보는지
+
+export const reset = () => { onlyMine = false }
 
 const due = (task, today) => task.due_date
   && h('small', { class: isLate(task, today) ? 'late' : null }, dueWord(task.due_date, today))
@@ -36,65 +38,110 @@ const urgentList = (today, context) => {
   const hidden = urgent.length - URGENT_SHOWN
   return [
     h('ul', { class: 'urgent' }, urgent.slice(0, URGENT_SHOWN).map((item) => urgentItem(item, today, context))),
-    hidden > 0 && h('a', { href: '#tasks', onclick: () => showTasks({ state: 'urgent' }) }, `${hidden}개 더 보기`),
+    hidden > 0 && h('a', { href: '#tasks', 'data-focus': 'urgent-more', onclick: () => showTasks({ state: 'urgent' }) }, `${hidden}개 더 보기`),
   ]
 }
 
-const tile = ({ label, value, note, alert, href, onclick }) => h('a', { href, onclick, class: alert ? 'tile alert' : 'tile' },
-  h('span', null, label), ' ', h('b', null, String(value)), ' ', h('small', null, note))
+const card = ({ id, title, mark, note, action, name = '' }, ...content) => h('section', { class: `card ${name}`, 'aria-labelledby': id },
+  h('div', { class: 'card-head' },
+    h('div', null, h('h2', { id }, mark && icon(mark), title), note && h('p', { class: 'muted' }, note)),
+    action),
+  ...content.flat())
 
-const tiles = ({ data, me }, week, today) => {
-  const count = (filter) => openTasks(filterTasks(data.tasks, filter, today)).length
-  const toTasks = (filter) => ({ href: '#tasks', onclick: () => showTasks(filter) })
+const strips = (week, stage, weeks, now) => {
+  const label = deadlineLabel(week, now)
+  const submitted = weeks.filter((item) => item.submitted).length
+  return [
+    h('div', { class: 'card strip' },
+      h('p', null, h('b', null, '제출 마감'), ' ', h('span', null, dueText(week))),
+      h('b', { class: label === '마감 지남' ? 'dday late' : 'dday' }, label)),
+    h('div', { class: 'card strip' },
+      h('h1', null, `${week.no}주차 · ${stage.title}`),
+      h('p', { class: 'muted' }, `8주 중 ${submitted}주 제출`)),
+  ]
+}
+
+const number = ({ label, count, alert, filter }) => h('a', { 'data-focus': `number-${label}`, class: alert && count > 0 ? 'number alert' : 'number', href: '#tasks', onclick: () => showTasks(filter) },
+  h('span', null, label), ' ', h('b', null, `${count}건`))
+
+const tasksCard = ({ data: { tasks }, me }, today) => {
+  const groups = groupByStatus(tasks)
+  const count = (filter) => openTasks(filterTasks(tasks, filter, today)).length
+  const done = groups.done.length
+  const mine = { person: me.id }
+  return card({
+    id: 'h-tasks', title: '할 일', mark: 'tasks', name: 'green', note: `조 전체 ${tasks.length}건`,
+    action: h('a', { class: 'text-link', href: '#tasks', 'data-focus': 'my-tasks', onclick: () => showTasks(mine) }, `내 할 일 ${count(mine)}건`),
+  }, h('div', { class: 'with-donut' },
+    donut({ name: '할 일', done, total: tasks.length, value: `${percent(done, tasks.length)}%`, tone: 'green' }),
+    h('div', { class: 'numbers' },
+      number({ label: '예정', count: groups.todo.length }),
+      number({ label: '진행 중', count: groups.doing.length }),
+      number({ label: '막힘', count: count({ state: 'blocked' }), alert: true, filter: { state: 'blocked' } }),
+      number({ label: '기한 지남', count: count({ state: 'late' }), alert: true, filter: { state: 'late' } }))))
+}
+
+const deliverablesCard = ({ data, save, store }, week) => {
   const items = data.deliverables.filter((item) => item.week_no === week.no)
-  const late = count({ state: 'late' })
-  const blocked = count({ state: 'blocked' })
-  return h('section', { class: 'tiles', 'aria-label': '한눈에 보기' },
-    tile({ label: '내 할 일', value: count({ person: me.id }), note: '남은 일', ...toTasks({ person: me.id }) }),
-    tile({ label: '기한 지남', value: late, note: '조 전체', alert: late > 0, ...toTasks({ state: 'late' }) }),
-    tile({ label: '막힌 일', value: blocked, note: '조 전체', alert: blocked > 0, ...toTasks({ state: 'blocked' }) }),
-    tile({ label: '산출물', value: `${items.filter((item) => item.done).length}/${items.length}`, note: '이번 주', href: '#schedule' }))
+  const done = items.filter((item) => item.done).length
+  return card({ id: 'h-deliverables', title: '이번 주 산출물', mark: 'deliverables', name: 'blue', note: `${week.no}주차 ${items.length}건` },
+    h('div', { class: 'with-donut' },
+      donut({ name: '산출물', done, total: items.length, value: `${done}/${items.length}`, tone: 'blue' }),
+      deliverableList({ data, weekNo: week.no, save, store })))
 }
 
-const person = ({ member, todo, doing, blocked, late, now }, today) => {
+const doneCard = ({ data: { tasks }, me, repaint }, today) => {
+  const days = completedByDay(onlyMine ? filterTasks(tasks, { person: me.id }) : tasks, today)
+  const choice = (label, mine) => h('button', {
+    type: 'button', 'data-focus': mine ? 'done-mine' : 'done-all', 'aria-pressed': String(onlyMine === mine),
+    onclick: () => { onlyMine = mine; repaint() },
+  }, label)
+  return card({
+    id: 'h-done', title: '완료한 일', mark: 'chart', name: 'blue', note: `최근 ${days.length}일`,
+    action: h('div', { class: 'pills', role: 'group', 'aria-label': '누구 일' }, choice('전체', false), choice('내 일', true)),
+  }, days.some(({ count }) => count)
+    ? lineChart(`최근 ${days.length}일 동안 완료한 일`, days)
+    : h('p', { class: 'muted empty' }, `최근 ${days.length}일 동안 완료한 일이 없어요.`))
+}
+
+const nowText = (now) => {
+  const [first, ...rest] = now
+  return first && h('small', null, first.title, rest.length > 0 && ` 외 ${rest.length}개`)
+}
+
+const person = ({ member, todo, doing, done, blocked, late, now }) => {
   const name = member?.name ?? NO_ASSIGNEE
-  const alerts = [blocked && `막힘 ${blocked}`, late && `기한 지남 ${late}`].filter(Boolean).join(' · ')
-  const more = now.length - NOW_SHOWN
+  const open = todo + doing
   return h('li', { 'aria-label': name },
-    h('p', null, h('b', null, name), ' ', member?.role && h('small', null, member.role)),
-    h('p', { class: 'muted' }, `진행 중 ${doing} · 예정 ${todo}`, alerts && h('span', { class: 'late' }, ` · ${alerts}`)),
-    now.length > 0 && h('ul', null, now.slice(0, NOW_SHOWN).map((task) => h('li', null, task.title, ' ', due(task, today)))),
-    more > 0 && h('small', null, `그 밖에 ${more}개`))
+    h('div', null, h('p', null, h('b', null, name), ' ', member?.role && h('small', null, member.role)), nowText(now)),
+    h('p', { class: 'load' },
+      blocked > 0 && h('span', { class: 'tag blocked' }, `막힘 ${blocked}`), ' ',
+      late > 0 && h('span', { class: 'tag late' }, `지남 ${late}`), ' ',
+      open > 0 && h('span', null, '남은 일 ', h('b', null, String(open))), ' ',
+      open === 0 && member && h('a', { class: 'text-link', href: '#tasks', 'data-focus': `assign-${member.id}`, 'aria-label': `${name}에게 일 맡기기`, onclick: () => assignTo(member.id) }, '+ 일 맡기기'), ' ',
+      done > 0 && h('small', null, `완료 ${done}`)))
 }
 
-const card = (id, title, ...content) => h('section', { 'aria-labelledby': id }, h('h2', { id }, title), ...content.flat())
+const weekRow = (week, current, stages) => h('li', { 'aria-current': week.no === current.no ? 'step' : null },
+  h('b', null, `${week.no}주차`), ' ',
+  h('span', null, stages.find(({ key }) => key === week.stage_key).title), ' ',
+  h('span', { class: 'muted' }, week.submitted ? '제출 완료' : shortDate(week.due_date)))
+
+const weeksCard = ({ weeks, stages }, current) =>
+  card({ id: 'h-weeks', title: '8주 일정', action: h('a', { class: 'text-link', href: '#schedule', 'data-focus': 'all-weeks' }, '일정 자세히 보기') },
+    h('ol', { class: 'rows week-rows' }, [...weeks].sort((a, b) => a.no - b.no).map((week) => weekRow(week, current, stages))))
 
 export const render = (root, context) => {
-  const { data, now, save, store } = context
+  const { data, now } = context
   const today = todayInSeoul(now)
   const week = currentWeek(data.weeks, today)
   const stage = data.stages.find((item) => item.key === week.stage_key)
-  const label = deadlineLabel(week, now)
-  const groups = groupByStatus(data.tasks)
-  const submitted = data.weeks.filter((item) => item.submitted).length
-
-  root.replaceChildren(
-    h('section', { class: 'now' },
-      h('div', null,
-        h('h1', null, `${week.no}주차 · ${stage.title}`),
-        h('p', null, '제출 마감 ', h('b', null, dueText(week)))),
-      h('p', { class: label === '마감 지남' ? 'dday late' : 'dday' }, label)),
-    tiles(context, week, today),
-    h('div', { class: 'cards' },
-      card('h-urgent', '지금 챙길 일', urgentList(today, context)),
-      card('h-deliverables', '이번 주 산출물', deliverableList({ data, weekNo: week.no, save, store }))),
-    h('section', { 'aria-labelledby': 'h-weeks' },
-      h('div', { class: 'section-head' }, h('h2', { id: 'h-weeks' }, '8주 일정'), h('p', { class: 'muted' }, `8주 중 ${submitted}주 제출`)),
-      progress(data.weeks, week)),
-    h('section', { 'aria-labelledby': 'h-people' },
-      h('div', { class: 'section-head' },
-        h('h2', { id: 'h-people' }, '조원별 현황'),
-        h('p', { class: 'counts' }, STATUSES.map(({ key, label: name }) =>
-          h('a', { href: '#tasks', onclick: () => showTasks() }, `${name} `, h('b', null, String(groups[key].length)))))),
-      h('ul', { class: 'people' }, memberSummary(data.members, data.tasks, today).map((item) => person(item, today)))))
+  const urgent = card({ id: 'h-urgent', title: '지금 챙길 일' }, urgentList(today, context))
+  const numbers = [tasksCard(context, today), deliverablesCard(context, week), doneCard(context, today)]
+  root.replaceChildren(h('div', { class: 'home' },
+    strips(week, stage, data.weeks, now),
+    PHONE.matches ? [urgent, ...numbers] : [...numbers, urgent],
+    card({ id: 'h-people', title: '조원별 현황' },
+      h('ul', { class: 'rows people' }, memberSummary(data.members, data.tasks, today).map(person))),
+    weeksCard(data, week)))
 }

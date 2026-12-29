@@ -1,5 +1,6 @@
 const DAY_MS = 86_400_000
 const TIME_LENGTH = 5 // 'HH:MM'
+const DATE_LENGTH = 10 // 'YYYY-MM-DD'
 
 const seoulDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' })
 const seoulTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -22,6 +23,8 @@ export const currentWeek = (weeks, today) => {
 }
 
 export const daysUntil = (date, today) => Math.round((Date.parse(date) - Date.parse(today)) / DAY_MS)
+
+export const addDays = (date, days) => new Date(Date.parse(date) + days * DAY_MS).toISOString().slice(0, DATE_LENGTH)
 
 export const deadlineLabel = (week, now) => {
   if (week.submitted) return '제출 완료'

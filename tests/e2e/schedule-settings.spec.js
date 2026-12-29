@@ -40,7 +40,8 @@ test('제출하면 홈에 제출 완료로 나온다', async ({ page }) => {
   await go(page, '일정')
   await week(page, 1).getByLabel('제출함').check()
   await go(page, '홈')
-  await expect(page.getByText('제출 완료', { exact: true })).toBeVisible()
+  await expect(page.locator('.dday')).toHaveText('제출 완료')
+  await expect(page.getByRole('region', { name: '8주 일정' }).getByRole('listitem').first()).toContainText('제출 완료')
 })
 
 test('심의 상태는 단계마다 따로 바뀐다', async ({ page }) => {

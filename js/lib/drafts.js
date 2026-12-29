@@ -35,6 +35,8 @@ export const restoreDrafts = (root) => fieldsIn(root).forEach((node) => {
 // 처음 값으로 되돌리면 다음에 화면을 그릴 때 쓰던 내용에서 빠진다.
 export const revertFields = (form) => fieldsIn(form).forEach((node) => { node.value = node.dataset.initial })
 
+export const dropDraft = (key) => drafts.delete(key)
+
 export const clearAllDrafts = () => {
   drafts.clear()
   suggested.clear()

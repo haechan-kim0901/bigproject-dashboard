@@ -26,14 +26,14 @@ test('빈 제목은 추가되지 않는다', async ({ page }) => {
 
 test('상태를 바꾸면 칸과 홈의 개수가 바뀐다', async ({ page }) => {
   await go(page, '홈')
-  const done = page.getByRole('link', { name: /^완료/ })
-  const before = Number((await done.innerText()).match(/\d+/)[0])
+  const donut = page.getByRole('region', { name: '할 일', exact: true }).getByRole('img')
+  await expect(donut).toHaveAccessibleName('할 일 4건 중 1건 완료, 25%')
   await go(page, '할 일')
   await add(page, '자료 찾기')
   await task(page, '자료 찾기').getByLabel('상태').selectOption('done')
   await expect(column(page, '완료').getByRole('article', { name: '자료 찾기' })).toBeVisible()
   await go(page, '홈')
-  await expect(done).toContainText(String(before + 1))
+  await expect(donut).toHaveAccessibleName('할 일 5건 중 2건 완료, 40%')
 })
 
 test('막힘과 이유가 홈에 나타난다', async ({ page }) => {

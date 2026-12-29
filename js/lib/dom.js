@@ -1,4 +1,5 @@
 const TOAST_MS = 5000
+const SVG = 'http://www.w3.org/2000/svg'
 let toastTimer
 
 const setProp = (node, name, value) => {
@@ -19,6 +20,13 @@ export const h = (tag, props, ...children) => {
     if (tag === 'option') node.setAttribute('value', value)
     else node.value = value ?? ''
   }
+  return node
+}
+
+export const svg = (tag, attributes, ...children) => {
+  const node = document.createElementNS(SVG, tag)
+  Object.entries(attributes ?? {}).forEach(([name, value]) => node.setAttribute(name, value))
+  node.append(...children.flat().filter(Boolean))
   return node
 }
 

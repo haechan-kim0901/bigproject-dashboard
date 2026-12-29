@@ -1,5 +1,5 @@
 import { field, h, select, toast } from '../lib/dom.js'
-import { formValues } from '../lib/drafts.js'
+import { dropDraft, formValues } from '../lib/drafts.js'
 import { todayInSeoul } from '../lib/schedule.js'
 import { filterTasks, groupByStatus, NONE, STATES, STATUSES, validateTask } from '../lib/tasks.js'
 import { memberName, memberOptions, NO_ASSIGNEE } from './shared.js'
@@ -11,6 +11,7 @@ import { keepTableScroll, taskTable } from './task-table.js'
 
 const TITLE_KEY = 'new-title'
 const DATE_KEY = 'new-date'
+const ASSIGNEE_KEY = 'new-assignee'
 const LAYOUT_KEY = 'dashboard.taskLayout'
 const TABLE = 'table'
 const EMPTY_FILTERED = '조건에 맞는 일이 없어요.'
@@ -18,13 +19,28 @@ const EMPTY_FILTERED = '조건에 맞는 일이 없어요.'
 const ALL = { person: '', field: '', state: '' }
 
 let filter = ALL
+let assignee = '' // 홈에서 일을 맡기려고 고른 조원
 let optionsOpen = false // 휴대폰에서 새 할 일의 담당자, 기한, 분야를 펼쳤는지
 let layout = localStorage.getItem(LAYOUT_KEY) === TABLE ? TABLE : 'board'
 
-export const showTasks = (wanted = {}) => { filter = { ...ALL, ...wanted } }
+export const showTasks = (wanted = {}) => {
+  filter = { ...ALL, ...wanted }
+  assignee = ''
+}
+
+export const assignTo = (memberId) => {
+  showTasks()
+  assignee = memberId
+  optionsOpen = true
+  dropDraft(ASSIGNEE_KEY) // 전에 고르다 만 담당자가 되살아나지 않게 한다.
+}
+
+// 맡기지 않고 떠나면 다음 일은 다시 내 일로 시작한다.
+export const leave = () => { assignee = '' }
 
 export const reset = () => {
   filter = ALL
+  assignee = ''
   optionsOpen = false
   resetParts()
 }
@@ -35,14 +51,17 @@ const addForm = ({ data, me, isHidden, repaint, save, store }) => {
     const form = event.currentTarget
     const result = validateTask(formValues(form))
     if (!result.ok) return toast(result.message, true)
-    return save(() => store.insert('tasks', result.value), {
+    return save(async () => {
+      await store.insert('tasks', result.value)
+      assignee = '' // 다음 일은 다시 내 일로 시작한다.
+    }, {
       form, resetKeys: [TITLE_KEY, DATE_KEY],
       message: isHidden(result.value) ? `추가했어요. ${HIDDEN_MESSAGE}` : '',
     })
   }
   return h('form', { class: optionsOpen ? 'quick' : 'quick short', onsubmit },
     field('새 할 일', h('input', { name: 'title', 'data-key': TITLE_KEY, autocomplete: 'off', placeholder: '제목만 적고 Enter' })),
-    field('담당자', select({ name: 'assignee_id', 'data-key': 'new-assignee', value: me.id }, memberOptions(data.members))),
+    field('담당자', select({ name: 'assignee_id', 'data-key': ASSIGNEE_KEY, value: assignee || me.id }, memberOptions(data.members))),
     field('기한', h('input', { name: 'due_date', type: 'date', 'data-key': DATE_KEY })),
     field('분야', select({ name: 'field', 'data-key': 'new-field', value: '' }, FIELD_OPTIONS)),
     h('button', { class: 'primary' }, '추가'),
@@ -105,6 +124,7 @@ const list = (tasks, context) => {
 export const render = (root, base) => {
   const { data, now } = base
   // 고른 조원이 삭제되면 모두 보여준다.
+  if (!data.members.some(({ id }) => id === assignee)) assignee = ''
   if (filter.person && filter.person !== NONE && !data.members.some(({ id }) => id === filter.person)) filter = { ...filter, person: '' }
   const today = todayInSeoul(now)
   const context = { ...base, isHidden: (task) => !filterTasks([task], filter, today).length }

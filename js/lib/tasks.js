@@ -1,4 +1,4 @@
-import { daysUntil } from './schedule.js'
+import { addDays, daysUntil, todayInSeoul } from './schedule.js'
 
 export const NONE = 'none' // 담당자나 분야가 없는 일
 
@@ -9,6 +9,7 @@ export const STATUSES = [
 ]
 
 const TITLE_MAX = 200
+const CHART_DAYS = 7
 const NO_DUE_DATE = '9999-12-31'
 
 const byDueDate = (a, b) =>
@@ -70,13 +71,22 @@ export const sortTasks = (tasks, { key, desc }, members) => {
   return [...tasks].sort((a, b) => isDone(a) - isDone(b) || byValue(valueOf(a), valueOf(b)) || byDueDate(a, b))
 }
 
+// 오늘까지 7일 동안 날마다 끝낸 일의 수
+export const completedByDay = (tasks, today) => {
+  const days = tasks.filter((task) => task.status === 'done' && task.completed_at).map((task) => todayInSeoul(new Date(task.completed_at)))
+  return Array.from({ length: CHART_DAYS }, (_, index) => addDays(today, index + 1 - CHART_DAYS))
+    .map((date) => ({ date, count: days.filter((day) => day === date).length }))
+}
+
 const isNow = (task, today) => task.status === 'doing' || (Boolean(task.due_date) && daysUntil(task.due_date, today) <= 1)
 
 const summaryOf = (member, tasks, today) => {
-  const open = openTasks(filterTasks(tasks, { person: member?.id ?? NONE }))
+  const own = filterTasks(tasks, { person: member?.id ?? NONE })
+  const open = openTasks(own)
   const count = (test) => open.filter(test).length
   return {
     member,
+    done: own.length - open.length,
     todo: count((task) => task.status === 'todo'),
     doing: count((task) => task.status === 'doing'),
     blocked: count((task) => task.blocked),

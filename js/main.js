@@ -7,14 +7,14 @@ import { createLoader } from './lib/loader.js'
 import { createPainter } from './lib/painter.js'
 import { applyRow, dropRow, inOrder } from './lib/state.js'
 import { filterTasks, openTasks } from './lib/tasks.js'
-import { render as home } from './views/home.js'
+import { PHONE, render as home, reset as resetHome } from './views/home.js'
 import { render as links, reset as resetLinks } from './views/links.js'
 import { renderConnecting, renderNamePicker, renderNotConnected, renderSignIn } from './views/login.js'
 import { render as schedule } from './views/schedule.js'
 import { DRAFT_PREFIX as SCRUM_PREFIX, leave as leaveScrum, render as scrum, reset as resetScrum } from './views/scrum.js'
 import { NAME_MAX, render as settings } from './views/settings.js'
 import { drawShell, hideShell, startShell } from './views/shell.js'
-import { render as tasks, reset as resetTasks } from './views/tasks.js'
+import { leave as leaveTasks, render as tasks, reset as resetTasks } from './views/tasks.js'
 import { badge as timerBadge, render as timer, reset as resetTimer, startClock } from './views/timer.js'
 
 const VIEWS = { home, tasks, scrum, timer, links, schedule, settings }
@@ -51,6 +51,7 @@ const routeName = () => {
 }
 
 const setMember = (memberId) => {
+  resetHome()
   resetTasks()
   resetScrum()
   resetLinks()
@@ -231,6 +232,7 @@ const signOut = async () => {
   root.replaceChildren()
   clearAllDrafts()
   localStorage.removeItem(MEMBER_KEY)
+  resetHome()
   resetTasks()
   resetScrum()
   resetLinks()
@@ -247,6 +249,7 @@ const start = async () => {
   store = demo ? createDemoStore() : await connectSupabase(SUPABASE)
   window.addEventListener('hashchange', () => {
     if (routeName() !== 'scrum') leaveScrum()
+    if (routeName() !== 'tasks') leaveTasks()
     painter.paintNow()
     window.scrollTo(0, 0)
   })
@@ -254,6 +257,7 @@ const start = async () => {
   window.addEventListener('online', () => (loader ? loader.refresh() : setHealth({ load: true })))
   // 스크럼은 글이 길어서 저장하지 않고 닫으면 아깝다.
   window.addEventListener('beforeunload', (event) => { if (hasDraft(root, SCRUM_PREFIX)) event.preventDefault() })
+  PHONE.addEventListener('change', () => { if (state.data) painter.request() })
   startShell(top)
   startClock(() => { if (state.data) painter.request() })
   setInterval(() => { if (state.data) painter.request() }, CLOCK_MS)

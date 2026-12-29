@@ -44,7 +44,7 @@ test('조원이 고쳐 화면이 다시 그려져도 메뉴에 둔 커서가 남
   await enter(page)
   await link(page, '스크럼').focus()
   await page.evaluate(() => window.__store.insert('tasks', { title: '다른 조원', due_date: '2026-12-27' }))
-  await expect(page.getByRole('main').getByText('다른 조원', { exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: '지금 챙길 일' }).getByText('다른 조원', { exact: true })).toBeVisible()
   await expect(link(page, '스크럼')).toBeFocused()
 })
 
@@ -90,6 +90,6 @@ test('다시 그려도 타이머 표시에 둔 커서가 남는다', async ({ pa
   const badge = page.getByRole('banner').getByRole('link', { name: /타이머 보기/ })
   await badge.focus()
   await page.evaluate(() => window.__store.insert('tasks', { title: '다른 조원', due_date: '2026-12-27' }))
-  await expect(page.getByRole('main').getByText('다른 조원', { exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: '지금 챙길 일' }).getByText('다른 조원', { exact: true })).toBeVisible()
   await expect(badge).toBeFocused()
 })
