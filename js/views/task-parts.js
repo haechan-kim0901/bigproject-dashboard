@@ -2,7 +2,7 @@ import { field, h, select, toast } from '../lib/dom.js'
 import { changedNames, formValues, pick, revertFields } from '../lib/drafts.js'
 import { dueWord, shortDate, todayInSeoul } from '../lib/schedule.js'
 import { FIELDS, FINAL_FIELDS } from '../lib/seed.js'
-import { isLate, STATUSES, statusPatch, validateTask } from '../lib/tasks.js'
+import { isLate, ownerOf, STATUSES, statusPatch, validateTask } from '../lib/tasks.js'
 import { memberOptions } from './shared.js'
 
 // 카드와 표가 함께 쓰는 할 일 조각
@@ -51,7 +51,9 @@ export const editForm = (task, { data, save, store, repaint, isHidden }) => {
     const form = event.currentTarget
     const result = validateTask(formValues(form))
     if (!result.ok) return toast(result.message, true)
-    const patch = pick(result.value, changedNames(form))
+    // 담당자 칸 하나가 저장소에서는 두 값이다. 늘 함께 바꾼다.
+    const names = changedNames(form).flatMap((name) => (name === 'assignee_id' ? [name, 'for_all'] : [name]))
+    const patch = pick(result.value, names)
     const update = async () => {
       if (Object.keys(patch).length) await store.update('tasks', task.id, patch)
       stopEditing(task.id)
@@ -60,7 +62,7 @@ export const editForm = (task, { data, save, store, repaint, isHidden }) => {
   }
   return h('form', { class: 'edit', onsubmit },
     field('할 일 제목', h('input', { name: 'title', 'data-key': `${prefix}title`, value: task.title })),
-    field('담당자', select({ name: 'assignee_id', 'data-key': `${prefix}assignee`, value: task.assignee_id ?? '' }, memberOptions(data.members))),
+    field('담당자', select({ name: 'assignee_id', 'data-key': `${prefix}assignee`, value: ownerOf(task) ?? '' }, memberOptions(data.members))),
     field('기한', h('input', { name: 'due_date', type: 'date', 'data-key': `${prefix}date`, value: task.due_date ?? '' })),
     field('분야', select({ name: 'field', 'data-key': `${prefix}field`, value: task.field ?? '' }, FIELD_OPTIONS)),
     h('div', { class: 'actions' },

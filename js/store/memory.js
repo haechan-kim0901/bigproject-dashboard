@@ -15,7 +15,8 @@ const EMPTY = {
 
 const DEFAULTS = {
   members: { role: '', sort: 0 },
-  tasks: { assignee_id: null, due_date: null, field: null, status: 'todo', blocked: false, blocked_reason: '', completed_at: null },
+  tasks: { assignee_id: null, for_all: false, due_date: null, field: null, status: 'todo', blocked: false, blocked_reason: '', completed_at: null },
+  links: { category: '기타' },
 }
 
 const noSession = { get: () => false, set: () => {} }

@@ -1,17 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { hostOf, validateLink } from '../../js/lib/links.js'
+import { CATEGORIES, hostOf, validateLink } from '../../js/lib/links.js'
 
 test('http와 https 주소만 받는다', () => {
   for (const url of ['', 'javascript:alert(1)', 'file:///c:/a', 'https:example.com', 'teams.microsoft.com/a', 'https://', 'https://a b.com']) {
     assert.deepEqual(validateLink({ title: '자료', url }), { ok: false, message: 'http 또는 https로 시작하는 주소를 넣어 주세요.' }, url)
   }
-  assert.deepEqual(validateLink({ title: ' 자료 ', url: ' HTTPS://example.com/a ' }).value, { title: '자료', url: 'HTTPS://example.com/a' })
+  assert.deepEqual(validateLink({ title: ' 자료 ', url: ' HTTPS://example.com/a ', category: '논문' }).value, { title: '자료', url: 'HTTPS://example.com/a', category: '논문' })
 })
 
 test('제목이 비면 주소를 제목으로 쓴다', () => {
-  assert.equal(validateLink({ title: ' ', url: 'https://example.com/a' }).value.title, 'https://example.com/a')
-  assert.equal(validateLink({ title: '', url: `https://example.com/${'a'.repeat(300)}` }).value.title.length, 200)
+  assert.equal(validateLink({ title: ' ', url: 'https://example.com/a', category: '기사' }).value.title, 'https://example.com/a')
+  assert.equal(validateLink({ title: '', url: `https://example.com/${'a'.repeat(300)}`, category: '기사' }).value.title.length, 200)
 })
 
 test('저장소가 받지 않는 길이는 먼저 알린다', () => {
@@ -21,4 +21,9 @@ test('저장소가 받지 않는 길이는 먼저 알린다', () => {
 
 test('어느 사이트인지 보여준다', () => {
   assert.equal(hostOf('https://www.example.com/a?b=1'), 'example.com')
+})
+
+test('자료 종류를 꼭 고르게 한다', () => {
+  assert.equal(validateLink({ title: '', url: 'https://example.com', category: '' }).message, '자료 종류를 골라 주세요.')
+  assert.ok(['기사', '논문', '기타'].every((name) => CATEGORIES.includes(name)))
 })

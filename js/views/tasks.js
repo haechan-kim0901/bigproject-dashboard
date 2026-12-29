@@ -1,8 +1,8 @@
 import { field, h, select, toast } from '../lib/dom.js'
 import { dropDraft, formValues } from '../lib/drafts.js'
 import { todayInSeoul } from '../lib/schedule.js'
-import { filterTasks, groupByStatus, NONE, STATES, STATUSES, validateTask } from '../lib/tasks.js'
-import { memberName, memberOptions, NO_ASSIGNEE } from './shared.js'
+import { ALL_MEMBERS, EVERYONE, filterTasks, groupByStatus, NONE, STATES, STATUSES, validateTask } from '../lib/tasks.js'
+import { memberOptions, NO_ASSIGNEE, ownerName } from './shared.js'
 import {
   allDoneButton, blockedText, details, dueLabel, editForm, FIELD_NAMES, FIELD_OPTIONS, HIDDEN_MESSAGE, isEditing, isOpen, moreButton,
   NO_FIELD, recentDone, resetParts, statusSelect,
@@ -69,7 +69,7 @@ const addForm = ({ data, me, isHidden, repaint, save, store }) => {
 }
 
 const meta = (task, { data, now }) => {
-  const parts = [memberName(data.members, task.assignee_id), dueLabel(task, todayInSeoul(now)), task.field].filter(Boolean)
+  const parts = [ownerName(data.members, task), dueLabel(task, todayInSeoul(now)), task.field].filter(Boolean)
   return h('p', { class: 'muted' }, parts.flatMap((part, index) => (index ? [' · ', part] : [part])))
 }
 
@@ -94,7 +94,7 @@ const filters = ({ data, me, repaint }) => {
   const pickFilter = (name) => (event) => { filter = { ...filter, [name]: event.currentTarget.value }; repaint() }
   return h('div', { class: 'filters' },
     field('누구 일', select({ 'data-focus': 'filter-person', value: filter.person, onchange: pickFilter('person') },
-      [['', '모두'], [me.id, `나 (${me.name})`], ...others, [NONE, NO_ASSIGNEE]])),
+      [['', '모두'], [me.id, `나 (${me.name})`], ...others, [ALL_MEMBERS, `${EVERYONE}이 맡은 일`], [NONE, NO_ASSIGNEE]])),
     field('어떤 분야', select({ 'data-focus': 'filter-field', value: filter.field, onchange: pickFilter('field') },
       [['', '모두'], ...FIELD_NAMES, [NONE, NO_FIELD]])),
     field('어떤 일', select({ 'data-focus': 'filter-state', value: filter.state, onchange: pickFilter('state') },
@@ -125,7 +125,7 @@ export const render = (root, base) => {
   const { data, now } = base
   // 고른 조원이 삭제되면 모두 보여준다.
   if (!data.members.some(({ id }) => id === assignee)) assignee = ''
-  if (filter.person && filter.person !== NONE && !data.members.some(({ id }) => id === filter.person)) filter = { ...filter, person: '' }
+  if (filter.person && ![NONE, ALL_MEMBERS].includes(filter.person) && !data.members.some(({ id }) => id === filter.person)) filter = { ...filter, person: '' }
   const today = todayInSeoul(now)
   const context = { ...base, isHidden: (task) => !filterTasks([task], filter, today).length }
   root.replaceChildren(

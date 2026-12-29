@@ -2,8 +2,8 @@ import { donut, lineChart, percent } from '../lib/charts.js'
 import { h } from '../lib/dom.js'
 import { icon } from '../lib/icons.js'
 import { currentWeek, deadlineLabel, dueText, dueWord, shortDate, todayInSeoul } from '../lib/schedule.js'
-import { completedByDay, filterTasks, groupByStatus, isLate, memberSummary, openTasks, statusPatch, urgentTasks } from '../lib/tasks.js'
-import { deliverableList, memberName, NO_ASSIGNEE } from './shared.js'
+import { completedByDay, EVERYONE, filterTasks, groupByStatus, isLate, memberSummary, openTasks, statusPatch, urgentTasks } from '../lib/tasks.js'
+import { deliverableList, NO_ASSIGNEE, ownerName } from './shared.js'
 import { assignTo, showTasks } from './tasks.js'
 
 const URGENT_SHOWN = 8
@@ -23,13 +23,13 @@ const finishBox = (task, { save, store }) => h('input', {
   onchange: () => save(() => store.update('tasks', task.id, statusPatch('done', new Date())), { message: '완료로 옮겼어요.' }),
 })
 
-// 다른 조원의 일을 실수로 끝내지 않게, 완료 칸은 내 일에만 둔다.
+// 다른 조원의 일을 실수로 끝내지 않게, 완료 칸은 나 혼자 맡은 일에만 둔다.
 const urgentItem = ({ task, kind, label }, today, context) => h('li', null,
   h('span', { class: `tag ${kind}` }, label), ' ',
   h('div', null,
     h('b', null, task.title), ' ',
     kind === 'blocked' && h('p', null, task.blocked_reason || '이유를 아직 적지 않았어요.'), ' ',
-    h('small', null, memberName(context.data.members, task.assignee_id), task.due_date && kind !== 'today' && [' · ', due(task, today)])),
+    h('small', null, ownerName(context.data.members, task), task.due_date && kind !== 'today' && [' · ', due(task, today)])),
   task.assignee_id === context.me.id && finishBox(task, context))
 
 const urgentList = (today, context) => {
@@ -109,8 +109,8 @@ const nowText = (now) => {
   return first && h('small', null, first.title, rest.length > 0 && ` 외 ${rest.length}개`)
 }
 
-const person = ({ member, todo, doing, done, blocked, late, now }) => {
-  const name = member?.name ?? NO_ASSIGNEE
+const person = ({ member, everyone, todo, doing, done, blocked, late, now }) => {
+  const name = everyone ? EVERYONE : member?.name ?? NO_ASSIGNEE
   const open = todo + doing
   return h('li', { 'aria-label': name },
     h('div', null, h('p', null, h('b', null, name), ' ', member?.role && h('small', null, member.role)), nowText(now)),

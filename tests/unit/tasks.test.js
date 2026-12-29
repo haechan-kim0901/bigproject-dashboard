@@ -6,7 +6,7 @@ test('제목만 필수', () => {
   assert.equal(validateTask({ title: '  ' }).message, '할 일을 입력해 주세요.')
   assert.equal(validateTask({ title: 'a'.repeat(201) }).message, '할 일은 200자까지 입력할 수 있어요.')
   assert.deepEqual(validateTask({ title: ' 조사 ', assignee_id: '', due_date: '', field: '' }).value,
-    { title: '조사', assignee_id: null, due_date: null, field: null })
+    { title: '조사', assignee_id: null, for_all: false, due_date: null, field: null })
 })
 
 test('완료 시각은 완료일 때만', () => {
@@ -96,4 +96,24 @@ test('표는 고른 열로 정렬하고 빈칸과 끝난 일은 늘 뒤에 둔�
   assert.deepEqual(ids('person'), [2, 1, 3, 4])
   assert.deepEqual(ids('status', true), [2, 3, 1, 4])
   assert.deepEqual(tasks.map((t) => t.id), [1, 2, 3, 4])
+})
+
+test('전원이 맡은 일은 모두의 할 일에 들어가고 담당자 없음과 구분한다', () => {
+  const tasks = [
+    { id: 1, title: '가', assignee_id: null, for_all: true, status: 'todo', created_at: '1' },
+    { id: 2, title: '나', assignee_id: 'a', for_all: false, status: 'todo', created_at: '2' },
+    { id: 3, title: '다', assignee_id: null, for_all: false, status: 'todo', created_at: '3' },
+  ]
+  const ids = (person) => filterTasks(tasks, { person }).map((t) => t.id)
+  assert.deepEqual([ids('a'), ids('b'), ids('all'), ids('none')], [[1, 2], [1], [1], [3]])
+  // 조원별 현황에서는 전원의 일을 따로 한 줄로 센다.
+  const rows = memberSummary([{ id: 'a' }, { id: 'b' }], tasks, '2026-12-28')
+  assert.deepEqual(rows.map(({ member, everyone, todo }) => [member?.id ?? null, Boolean(everyone), todo]),
+    [['a', false, 1], ['b', false, 0], [null, true, 1], [null, false, 1]])
+  assert.deepEqual(sortTasks(tasks, { key: 'person', desc: false }, [{ id: 'a', name: '하늘' }]).map((t) => t.id), [1, 2, 3])
+})
+
+test('담당자를 전원으로 고르면 한 사람의 이름은 비운다', () => {
+  const owner = (assignee_id) => { const { value } = validateTask({ title: '가', assignee_id }); return [value.assignee_id, value.for_all] }
+  assert.deepEqual([owner('all'), owner('a'), owner('')], [[null, true], ['a', false], [null, false]])
 })

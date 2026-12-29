@@ -10,7 +10,7 @@ const members = [
 ]
 
 const sample = (n, title, over = {}) => ({
-  id: id(100 + n), title, assignee_id: null, due_date: null, field: null, status: 'todo',
+  id: id(100 + n), title, assignee_id: null, for_all: false, due_date: null, field: null, status: 'todo',
   blocked: false, blocked_reason: '', created_at: `2026-12-28T00:00:0${n}Z`, completed_at: null, ...over,
 })
 
@@ -22,8 +22,8 @@ const tasks = [
 ]
 
 const links = [
-  { id: id(201), title: '회의록 모음 (예시)', url: 'https://example.com/minutes', created_at: '2026-12-27T00:00:01Z' },
-  { id: id(202), title: '발표 자료 폴더 (예시)', url: 'https://example.com/slides', created_at: '2026-12-27T00:00:02Z' },
+  { id: id(201), title: '회의록 모음 (예시)', category: '회의·발표', url: 'https://example.com/minutes', created_at: '2026-12-27T00:00:01Z' },
+  { id: id(202), title: '발표 자료 폴더 (예시)', category: '회의·발표', url: 'https://example.com/slides', created_at: '2026-12-27T00:00:02Z' },
 ]
 
 const session = {

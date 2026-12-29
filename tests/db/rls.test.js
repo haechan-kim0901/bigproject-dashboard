@@ -17,6 +17,7 @@ const NEW_ROWS = {
 const sqlFile = (name) => readFile(new URL(`../../supabase/migrations/${name}`, import.meta.url), 'utf8')
 
 let db
+let OLD_ROWS
 before(async () => {
   db = await PGlite.create()
   // Supabase가 미리 갖춘 역할, 기본 권한, auth, publication을 흉내 낸다.
@@ -30,6 +31,10 @@ before(async () => {
   `)
   await db.exec(await sqlFile('001_schema.sql'))
   await db.exec(await sqlFile('002_seed.sql'))
+  // 이미 쓰던 자료에 새 칸을 더해도 그대로 남아야 한다.
+  await db.exec(`insert into public.tasks (title) values ('전부터 있던 일'); insert into public.links (title, url) values ('전부터 있던 자료', 'https://example.com/old')`)
+  await db.exec(await sqlFile('003_everyone_and_category.sql'))
+  OLD_ROWS = [(await db.query(`delete from public.tasks returning title, assignee_id, for_all`)).rows, (await db.query(`delete from public.links returning title, category`)).rows]
   await db.exec(`insert into auth.users values ('${TEAM}'), ('${STRANGER}'); insert into private.team_account values ('${TEAM}')`)
   // 빈 표로는 "0행"이 아무것도 증명하지 못하므로 한 줄씩 넣어 둔다.
   for (const [table, row] of Object.entries(NEW_ROWS)) await db.exec(`insert into public.${table} ${row}`)
@@ -103,6 +108,8 @@ test('잘못된 값은 저장소가 막는다', async () => {
     `insert into public.tasks (title) values ('   ')`,
     `insert into public.links (title, url) values ('a', 'javascript:alert(1)')`,
     `insert into public.links (title, url) values ('a', 'file:///c:/a')`,
+    `insert into public.links (title, url, category) values ('a', 'https://example.com', ' ')`,
+    `insert into public.tasks (title, for_all, assignee_id) values ('a', true, '${TEAM}')`,
     `update public.weeks set end_date = '2020-01-01' where no = 1`,
   ]
   for (const sql of bad) await assert.rejects(as('authenticated', TEAM, (tx) => tx.query(sql)), /check constraint/, sql)
@@ -119,4 +126,18 @@ test('일정이 앱의 원본과 같다', async () => {
 test('여덟 표 모두 실시간으로 알린다', async () => {
   const { rows } = await db.query(`select tablename from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public'`)
   assert.deepEqual(rows.map((row) => row.tablename).sort(), [...TABLES].sort())
+})
+
+test('전에 쓰던 할 일과 자료는 새 칸이 생겨도 그대로 남는다', () => {
+  assert.deepEqual(OLD_ROWS, [
+    [{ title: '전부터 있던 일', assignee_id: null, for_all: false }],
+    [{ title: '전부터 있던 자료', category: '기타' }],
+  ])
+})
+
+test('팀 계정은 전원의 일과 자료 종류를 저장한다', async () => {
+  await as('authenticated', TEAM, async (tx) => {
+    assert.deepEqual((await tx.query(`insert into public.tasks (title, for_all) values ('다 함께', true) returning for_all, assignee_id`)).rows, [{ for_all: true, assignee_id: null }])
+    assert.deepEqual((await tx.query(`insert into public.links (title, url, category) values ('a', 'https://example.com', '논문') returning category`)).rows, [{ category: '논문' }])
+  })
 })

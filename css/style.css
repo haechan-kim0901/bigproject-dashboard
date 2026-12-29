@@ -196,7 +196,10 @@ dialog { border: 1px solid var(--line); border-radius: var(--radius); padding: 1
 .task-table .extra td { border-top: 0; padding-bottom: 1rem; }
 .extra-body { position: sticky; left: .75rem; width: min(480px, calc(100cqw - 1.5rem)); }
 .task-table .task-more { border-top: 0; }
-.link-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: .6rem; align-items: end; width: 100%; }
+.link-form { display: grid; grid-template-columns: 9rem minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: .6rem; align-items: end; width: 100%; }
+.kinds { flex-wrap: wrap; }
+.kinds [aria-pressed=false] { background: var(--surface); }
+.kind { background: var(--accent-soft); color: var(--accent); border-radius: 5px; padding: .1rem .45rem; margin-right: .3rem; font-weight: 700; }
 .links { background: var(--surface); border-radius: var(--radius); }
 .links li { display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding: .6rem 1.1rem; border-top: 1px solid var(--line); }
 .links li:first-child { border-top: 0; }

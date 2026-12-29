@@ -1,6 +1,11 @@
 import { addDays, daysUntil, todayInSeoul } from './schedule.js'
 
 export const NONE = 'none' // 담당자나 분야가 없는 일
+export const ALL_MEMBERS = 'all' // 담당자가 전원인 일
+export const EVERYONE = '전원'
+
+// 담당자 칸의 값: 조원의 id, 전원, 또는 없음(null)
+export const ownerOf = (task) => (task.for_all ? ALL_MEMBERS : task.assignee_id)
 
 export const STATUSES = [
   { key: 'todo', label: '예정' },
@@ -51,12 +56,15 @@ const inState = (task, state, today) => !state || STATES.find(({ key }) => key =
 
 const matches = (value, wanted) => !wanted || (wanted === NONE ? !value : value === wanted)
 
+// 전원의 일은 누구를 골라도 그 사람의 일에 들어간다.
+const isFor = (task, person) => matches(ownerOf(task), person) || (task.for_all && person !== NONE)
+
 export const filterTasks = (tasks, { person, field, state }, today) =>
-  tasks.filter((task) => matches(task.assignee_id, person) && matches(task.field, field) && inState(task, state, today))
+  tasks.filter((task) => isFor(task, person) && matches(task.field, field) && inState(task, state, today))
 
 const SORT_VALUE = {
   title: (task) => task.title,
-  person: (task, names) => names.get(task.assignee_id),
+  person: (task, names) => names.get(ownerOf(task)),
   due: (task) => task.due_date,
   field: (task) => task.field,
   status: (task) => String(STATUSES.findIndex(({ key }) => key === task.status)),
@@ -64,7 +72,7 @@ const SORT_VALUE = {
 
 // 끝난 일과 빈칸은 뒤집어 정렬해도 뒤에 둔다.
 export const sortTasks = (tasks, { key, desc }, members) => {
-  const names = new Map(members.map(({ id, name }) => [id, name]))
+  const names = new Map([[ALL_MEMBERS, EVERYONE], ...members.map(({ id, name }) => [id, name])])
   const valueOf = (task) => SORT_VALUE[key](task, names) ?? ''
   const isDone = (task) => Number(task.status === 'done')
   const byValue = (a, b) => Number(!a) - Number(!b) || a.localeCompare(b, 'ko') * (desc ? -1 : 1)
@@ -80,12 +88,14 @@ export const completedByDay = (tasks, today) => {
 
 const isNow = (task, today) => task.status === 'doing' || (Boolean(task.due_date) && daysUntil(task.due_date, today) <= 1)
 
-const summaryOf = (member, tasks, today) => {
-  const own = filterTasks(tasks, { person: member?.id ?? NONE })
+const summaryOf = ({ member = null, everyone = false }, tasks, today) => {
+  // 전원의 일은 조원마다 더하지 않고 따로 한 줄로 센다.
+  const own = tasks.filter((task) => matches(ownerOf(task), everyone ? ALL_MEMBERS : member?.id ?? NONE))
   const open = openTasks(own)
   const count = (test) => open.filter(test).length
   return {
     member,
+    everyone,
     done: own.length - open.length,
     todo: count((task) => task.status === 'todo'),
     doing: count((task) => task.status === 'doing'),
@@ -96,20 +106,21 @@ const summaryOf = (member, tasks, today) => {
 }
 
 export const memberSummary = (members, tasks, today) => {
-  const unassigned = summaryOf(null, tasks, today)
-  const rows = members.map((member) => summaryOf(member, tasks, today))
-  return unassigned.todo + unassigned.doing ? [...rows, unassigned] : rows
+  const extra = [{ everyone: true }, {}].map((owner) => summaryOf(owner, tasks, today)).filter(({ todo, doing }) => todo + doing)
+  return [...members.map((member) => summaryOf({ member }, tasks, today)), ...extra]
 }
 
 export const validateTask = (input) => {
   const title = (input.title ?? '').trim()
   if (!title) return { ok: false, message: '할 일을 입력해 주세요.' }
+  const forAll = input.assignee_id === ALL_MEMBERS
   if (title.length > TITLE_MAX) return { ok: false, message: `할 일은 ${TITLE_MAX}자까지 입력할 수 있어요.` }
   return {
     ok: true,
     value: {
       title,
-      assignee_id: input.assignee_id || null,
+      assignee_id: forAll ? null : input.assignee_id || null,
+      for_all: forAll,
       due_date: input.due_date || null,
       field: input.field || null,
     },

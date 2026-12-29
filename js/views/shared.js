@@ -1,10 +1,12 @@
 import { h } from '../lib/dom.js'
+import { ALL_MEMBERS, EVERYONE, ownerOf } from '../lib/tasks.js'
 
 export const NO_ASSIGNEE = '담당자 없음'
 
-export const memberName = (members, id) => members.find((member) => member.id === id)?.name ?? NO_ASSIGNEE
+export const ownerName = (members, task) =>
+  (task.for_all ? EVERYONE : members.find(({ id }) => id === ownerOf(task))?.name ?? NO_ASSIGNEE)
 
-export const memberOptions = (members) => [['', NO_ASSIGNEE], ...members.map(({ id, name }) => [id, name])]
+export const memberOptions = (members) => [['', NO_ASSIGNEE], [ALL_MEMBERS, EVERYONE], ...members.map(({ id, name }) => [id, name])]
 
 const deliverableItem = (item, { save, store }) => h('li', null, h('label', { class: 'check' },
   h('input', {

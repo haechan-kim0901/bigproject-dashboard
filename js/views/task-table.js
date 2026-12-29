@@ -1,7 +1,7 @@
 import { h } from '../lib/dom.js'
 import { todayInSeoul } from '../lib/schedule.js'
 import { groupByStatus, sortTasks } from '../lib/tasks.js'
-import { memberName } from './shared.js'
+import { ownerName } from './shared.js'
 import { allDoneButton, blockedText, details, dueLabel, editForm, isEditing, isOpen, moreButton, recentDone, statusSelect } from './task-parts.js'
 
 const COLUMNS = [['title', '할 일'], ['person', '담당자'], ['due', '기한'], ['field', '분야'], ['status', '상태']]
@@ -26,7 +26,7 @@ const taskRows = (task, context) => {
   return [
     h('tr', { class: task.status === 'done' ? 'done' : null },
       h('th', { scope: 'row' }, h('b', null, task.title), task.blocked && h('p', { class: 'late' }, blockedText(task))),
-      h('td', null, memberName(data.members, task.assignee_id)),
+      h('td', null, ownerName(data.members, task)),
       h('td', null, dueLabel(task, todayInSeoul(now)) || EMPTY_CELL),
       h('td', null, task.field ?? EMPTY_CELL),
       h('td', null, statusSelect(task, context)),
